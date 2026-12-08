@@ -83,7 +83,7 @@ $Config = [ordered]@{
 }
 # =============================================================================
 
-$ScriptVersion = '2026.12.08-6'   # bei jeder Änderung hochzählen - wird im Banner und Protokoll angezeigt
+$ScriptVersion = '2026.12.08-7'   # bei jeder Änderung hochzählen - wird im Banner und Protokoll angezeigt
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'   # macht Invoke-WebRequest in PS 5.1 deutlich schneller
@@ -1187,7 +1187,14 @@ function Complete-Setup {
         Write-Line '        Jetzt muss Windows zurückgesetzt werden ("Alles entfernen").' White
         Write-Line '        Danach startet das Setup automatisch mit Autopilot.' White
         if (-not $ProfileAssigned) { Write-Warn 'Erst zurücksetzen, wenn das Profil zugewiesen ist (Skript ggf. erneut starten).' }
-        if (Read-YesNo 'Zurücksetzen jetzt starten? (ALLE DATEN auf dem PC werden gelöscht)' $ProfileAssigned) {
+        $doReset = Read-YesNo 'Zurücksetzen jetzt starten? (ALLE DATEN auf dem PC werden gelöscht)' $ProfileAssigned
+        if ($doReset) {
+            Write-Host ''
+            Write-Host '        ACHTUNG: Der PC wird auf Werkseinstellungen zurückgesetzt.' -ForegroundColor Red
+            $doReset = Read-YesNo 'Sind Sie sicher? Alle Daten auf dem Gerät werden gelöscht.' $false
+            if (-not $doReset) { Write-Info 'Zurücksetzen abgebrochen.' }
+        }
+        if ($doReset) {
             $exe = Join-Path $env:windir 'System32\systemreset.exe'
             if (-not (Test-Path $exe)) { $exe = Join-Path $env:windir 'Sysnative\systemreset.exe' }
             try {
