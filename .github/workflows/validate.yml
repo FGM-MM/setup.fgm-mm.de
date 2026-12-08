@@ -1,0 +1,46 @@
+name: Validate PowerShell
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Parse with Windows PowerShell 5.1 - that is what runs in OOBE
+      - name: Parse (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $failed = $false
+          foreach ($f in 'go.ps1', 'autopilot.ps1') {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors) { $failed = $true; $errors | ForEach-Object { Write-Host "::error file=$f,line=$($_.Extent.StartLineNumber)::$($_.Message)" } }
+            else { Write-Host "$f OK" }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Check go.ps1 is ASCII-only
+        shell: pwsh
+        run: |
+          $bytes = [IO.File]::ReadAllBytes('go.ps1')
+          if ($bytes | Where-Object { $_ -gt 127 }) { Write-Host '::error file=go.ps1::go.ps1 must be ASCII-only'; exit 1 }
+
+      - name: Check end marker present
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path autopilot.ps1 -Pattern '# FGM-AUTOPILOT-END' -SimpleMatch)) { Write-Host '::error::end marker missing'; exit 1 }
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $r = Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error
+          $r | Format-Table -AutoSize | Out-String | Write-Host
+          if ($r) { exit 1 }

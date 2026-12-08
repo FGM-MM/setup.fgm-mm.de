@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<title>FGM Geräte-Setup · Windows Autopilot</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233aa0ff'/%3E%3Cpath d='M9 8h14v4H13v3h8v4h-8v5H9z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0b0d10;
+    --card: #15181d;
+    --card-2: #1b1f25;
+    --line: #272c34;
+    --text: #e8eaed;
+    --muted: #9aa3ad;
+    --dim: #6b7480;
+    --accent: #3aa0ff;
+    --accent-2: #1f7fe0;
+    --accent-soft: rgba(58,160,255,.12);
+    --ok: #3ccf8e;
+    --warn: #f5b942;
+    --code-bg: #0e1014;
+    --radius: 14px;
+    --mono: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(1200px 500px at 50% -120px, rgba(58,160,255,.16), transparent 70%),
+      var(--bg);
+    padding: 40px 16px 64px;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 22px; color: var(--muted); font-size: 13px; letter-spacing: .02em; }
+  .brand .logo { min-width: 30px; height: 30px; padding: 0 7px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 13px; letter-spacing: .02em; }
+  .brand b { color: var(--text); font-weight: 600; }
+
+  .card { max-width: 780px; margin: 0 auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 30px 80px rgba(0,0,0,.45); overflow: hidden; }
+  .card-head { text-align: center; padding: 34px 28px 10px; }
+  .card-head h1 { margin: 0 0 8px; font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
+  .card-head p { margin: 0 auto; max-width: 540px; color: var(--muted); }
+
+  /* Tabs */
+  .tabs { display: flex; justify-content: center; gap: 4px; padding: 18px 20px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tab { appearance: none; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; padding: 10px 14px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 6px 6px 0 0; }
+  .tab:hover { color: var(--text); background: rgba(255,255,255,.03); }
+  .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  .tab svg { width: 16px; height: 16px; opacity: .9; }
+  .badge { font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 1px 7px; border-radius: 99px; }
+
+  .panel { display: none; padding: 26px 30px 8px; }
+  .panel.active { display: block; }
+  .panel-title { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; margin: 0 0 18px; }
+  .panel-title svg { width: 18px; height: 18px; color: var(--muted); }
+
+  /* Stepper */
+  ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  ol.steps > li { position: relative; padding: 0 0 22px 46px; counter-increment: step; }
+  ol.steps > li::before {
+    content: counter(step); position: absolute; left: 0; top: -1px; width: 28px; height: 28px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--muted);
+    background: var(--card-2); border: 1px solid var(--line);
+  }
+  ol.steps > li::after { content: ""; position: absolute; left: 14px; top: 31px; bottom: 3px; width: 1px; background: var(--line); }
+  ol.steps > li:last-child::after { display: none; }
+  ol.steps > li:last-child { padding-bottom: 6px; }
+  .step-title { font-weight: 500; color: var(--text); }
+  .step-text { color: var(--muted); font-size: 14px; margin-top: 3px; }
+  .step-text strong { color: var(--text); font-weight: 500; }
+
+  kbd { font-family: var(--mono); font-size: 12.5px; background: var(--card-2); border: 1px solid #3a414b; border-bottom-width: 2px; border-radius: 6px; padding: 1px 7px; color: var(--text); white-space: nowrap; }
+  code.inline { font-family: var(--mono); font-size: 13px; background: var(--card-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; color: var(--text); }
+
+  /* Command box */
+  .cmd { margin-top: 10px; display: flex; align-items: stretch; background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .cmd pre { margin: 0; flex: 1; padding: 13px 15px; font-family: var(--mono); font-size: 14px; color: #d6e6ff; overflow-x: auto; white-space: pre; }
+  .cmd pre .p { color: var(--dim); user-select: none; }
+  .cmd .actions { display: flex; border-left: 1px solid var(--line); }
+  .btn { appearance: none; border: 0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 14px; min-height: 40px; transition: background .15s, color .15s; }
+  .btn svg { width: 15px; height: 15px; }
+  .btn-copy { background: var(--accent); color: #fff; }
+  .btn-copy:hover { background: var(--accent-2); }
+  .btn-copy.done { background: var(--ok); color: #06231a; }
+  .btn-ghost { background: transparent; color: var(--muted); }
+  .btn-ghost:hover { color: var(--text); background: rgba(255,255,255,.04); }
+  .cmd.multi pre { white-space: pre; line-height: 1.7; }
+
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .btn-solid { background: var(--accent); color: #fff; border-radius: 8px; padding: 0 16px; }
+  .btn-solid:hover { background: var(--accent-2); text-decoration: none; }
+  .btn-outline { background: transparent; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 16px; }
+  .btn-outline:hover { background: var(--accent-soft); text-decoration: none; }
+
+  .hint { margin-top: 10px; font-size: 13px; color: var(--muted); background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; display: flex; gap: 10px; }
+  .hint svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--warn); }
+  .hint.info svg { color: var(--accent); }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin-top: 6px; }
+  .keys span:nth-child(odd) { color: var(--text); font-family: var(--mono); }
+
+  /* Collapsibles */
+  .more { border-top: 1px solid var(--line); margin-top: 18px; }
+  details { border-bottom: 1px solid var(--line); }
+  details > summary { list-style: none; cursor: pointer; padding: 16px 30px; display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 15px; user-select: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary:hover { background: rgba(255,255,255,.02); }
+  details > summary .chev { flex: none; width: 16px; height: 16px; color: var(--muted); transition: transform .2s; }
+  details[open] > summary .chev { transform: rotate(180deg); }
+  details > summary .ico { flex: none; width: 18px; height: 18px; color: var(--muted); }
+  .details-body { padding: 0 30px 22px; color: var(--muted); font-size: 14px; }
+  .details-body h4 { color: var(--text); font-size: 14px; margin: 18px 0 4px; font-weight: 600; }
+  .details-body h4:first-child { margin-top: 0; }
+  .details-body p { margin: 4px 0; }
+
+  .card-foot { padding: 18px 30px 26px; color: var(--muted); font-size: 13.5px; }
+  .page-foot { text-align: center; color: var(--dim); font-size: 12px; margin-top: 22px; }
+
+  /* Big view overlay */
+  .overlay { position: fixed; inset: 0; background: #07080a; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 24px; z-index: 10; }
+  .overlay.show { display: flex; }
+  .overlay .big { font-family: var(--mono); font-size: clamp(18px, 3.3vw, 46px); color: #fff; text-align: center; line-height: 1.5; white-space: nowrap; }
+  @media (max-width: 700px) { .overlay .big { white-space: normal; word-break: break-all; } }
+  .overlay .big .sp { display: inline-block; width: .6em; border-bottom: 2px dotted var(--dim); margin: 0 .05em; }
+  .overlay .big .pipe { color: var(--warn); }
+  .overlay .legend { margin-top: 26px; color: var(--muted); font-size: 15px; text-align: center; }
+  .overlay .close { position: absolute; top: 18px; right: 22px; }
+
+  @media (max-width: 600px) {
+    body { padding-top: 20px; }
+    .panel { padding: 22px 18px 6px; }
+    details > summary { padding: 15px 18px; }
+    .details-body, .card-foot { padding-left: 18px; padding-right: 18px; }
+    .card-head h1 { font-size: 23px; }
+    .cmd { flex-direction: column; }
+    .cmd .actions { border-left: 0; border-top: 1px solid var(--line); }
+    .cmd .actions .btn { flex: 1; }
+  }
+  @media print {
+    body { background: #fff; color: #000; padding: 0; }
+    .card { box-shadow: none; border: 0; }
+    .tabs, .actions, .btn-row, .overlay { display: none !important; }
+    .panel { display: block !important; }
+    details { border: 0; }
+    details > .details-body { display: block; }
+    .cmd pre { color: #000; }
+  }
+</style>
+</head>
+<body>
+
+<div class="brand"><div class="logo">FGM</div><span><b>F/G/M Mettchen Müller</b> · IT · Geräte-Setup</span></div>
+
+<main class="card">
+  <header class="card-head">
+    <h1>PC für Windows Autopilot registrieren</h1>
+    <p>Refurbished-PC in Autopilot aufnehmen – mit einem einzigen Befehl. Du brauchst nur dein Entra-Admin-Konto und ein Handy für die Anmeldung.</p>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" aria-controls="p-oobe" id="t-oobe">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
+      Im Windows-Setup <span class="badge">empfohlen</span>
+    </button>
+    <button class="tab" role="tab" aria-selected="false" aria-controls="p-desktop" id="t-desktop">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      Am Windows-Desktop
+    </button>
+  </nav>
+
+  <!-- ============ OOBE ============ -->
+  <section class="panel active" id="p-oobe" role="tabpanel" aria-labelledby="t-oobe">
+    <h2 class="panel-title">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h8v6H3zM13 5h8v6h-8zM3 13h8v6H3zM13 13h8v6h-8z"/></svg>
+      Im Windows-Setup (OOBE) registrieren
+    </h2>
+    <ol class="steps">
+      <li>
+        <div class="step-title">PC zurücksetzen bzw. einschalten, bis das Windows-Setup erscheint</div>
+        <div class="step-text">Der erste Bildschirm fragt nach <strong>Land/Region</strong>. Hier nichts anklicken.</div>
+      </li>
+      <li>
+        <div class="step-title">Netzwerkkabel einstecken</div>
+        <div class="step-text">LAN ist am zuverlässigsten. Ohne LAN: Setup bis zum WLAN-Schritt durchklicken, verbinden, dann weiter mit Schritt 3.</div>
+      </li>
+      <li>
+        <div class="step-title">Eingabeaufforderung öffnen: <kbd>Umschalt</kbd> + <kbd>F10</kbd></div>
+        <div class="step-text">Bei Laptops ggf. <kbd>Fn</kbd> + <kbd>Umschalt</kbd> + <kbd>F10</kbd>. Es öffnet sich ein schwarzes Fenster.</div>
+      </li>
+      <li>
+        <div class="step-title">PowerShell starten</div>
+        <div class="step-text">Eintippen und <kbd>Enter</kbd> drücken:</div>
+        <div class="cmd"><pre>powershell</pre></div>
+      </li>
+      <li>
+        <div class="step-title">Setup-Befehl eintippen und <kbd>Enter</kbd> drücken</div>
+        <div class="cmd">
+          <pre data-copy>irm https://setup.fgm-mm.de/go.ps1 | iex</pre>
+          <div class="actions">
+            <button class="btn btn-ghost" data-big title="Groß anzeigen zum Abtippen">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>Groß
+            </button>
+          </div>
+        </div>
+        <div class="hint info">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <div>Sonderzeichen auf deutscher Tastatur:
+            <div class="keys">
+              <span>|</span><span><kbd>AltGr</kbd> + <kbd>&lt;</kbd> (Taste links neben Y)</span>
+              <span>:</span><span><kbd>Umschalt</kbd> + <kbd>.</kbd></span>
+              <span>/</span><span><kbd>Umschalt</kbd> + <kbd>7</kbd></span>
+            </div>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="step-title">Mit dem Entra-Admin-Konto anmelden</div>
+        <div class="step-text">Das Skript zeigt einen <strong>Code</strong>. Am Handy <a href="https://microsoft.com/devicelogin" target="_blank" rel="noopener">microsoft.com/devicelogin</a> öffnen, Code eingeben und mit dem Admin-Konto anmelden.</div>
+      </li>
+      <li>
+        <div class="step-title">Warten – das Skript erledigt den Rest</div>
+        <div class="step-text">Hardware-Hash hochladen, Registrierung prüfen, auf das Autopilot-Profil warten. Das dauert meist <strong>5–15 Minuten</strong>. Danach startet der PC automatisch neu und das Autopilot-Setup beginnt.</div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ============ DESKTOP ============ -->
+  <section class="panel" id="p-desktop" role="tabpanel" aria-labelledby="t-desktop">
+    <h2 class="panel-title">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      Am laufenden Windows registrieren, dann zurücksetzen
+    </h2>
+    <ol class="steps">
+      <li>
+        <div class="step-title">Diese Seite auf dem PC öffnen</div>
+        <div class="step-text">Im Browser des neuen PCs <code class="inline">setup.fgm-mm.de</code> aufrufen und den Tab „Am Windows-Desktop“ wählen.</div>
+      </li>
+      <li>
+        <div class="step-title">Befehl kopieren</div>
+        <div class="cmd">
+          <pre data-copy>irm https://setup.fgm-mm.de/go.ps1 | iex</pre>
+          <div class="actions">
+            <button class="btn btn-copy" data-copy-btn>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Kopieren</span>
+            </button>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="step-title">PowerShell als Administrator öffnen</div>
+        <div class="step-text">Rechtsklick auf <strong>Start</strong> (oder <kbd>Win</kbd> + <kbd>X</kbd>) → <strong>Terminal (Administrator)</strong> bzw. <strong>Windows PowerShell (Administrator)</strong> → Abfrage mit „Ja“ bestätigen.</div>
+      </li>
+      <li>
+        <div class="step-title">Einfügen und <kbd>Enter</kbd> drücken</div>
+        <div class="step-text">Mit <kbd>Strg</kbd> + <kbd>V</kbd> oder Rechtsklick einfügen.</div>
+      </li>
+      <li>
+        <div class="step-title">Mit dem Entra-Admin-Konto anmelden</div>
+        <div class="step-text">Code aus dem Fenster auf <a href="https://microsoft.com/devicelogin" target="_blank" rel="noopener">microsoft.com/devicelogin</a> eingeben (geht auch direkt auf diesem PC).</div>
+      </li>
+      <li>
+        <div class="step-title">PC zurücksetzen</div>
+        <div class="step-text">Ist das Profil zugewiesen, fragt das Skript, ob der PC zurückgesetzt werden soll. Mit <kbd>J</kbd> bestätigen und im Assistenten <strong>„Alles entfernen“</strong> wählen. Nach dem Reset startet das Autopilot-Setup automatisch.</div>
+        <div class="hint">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+          <div>Beim Zurücksetzen werden <strong>alle Daten auf dem PC gelöscht</strong>.</div>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ============ MORE ============ -->
+  <div class="more">
+    <details>
+      <summary>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
+        Manuell mit PowerShell-Befehlen (klassischer Weg)
+      </summary>
+      <div class="details-body">
+        <p>Fallback, falls das Setup-Skript nicht funktioniert. In einer PowerShell <strong>als Administrator</strong> nacheinander ausführen:</p>
+        <div class="cmd multi">
+          <pre data-copy>Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force
+Install-Script -Name Get-WindowsAutopilotInfo -Force
+&amp; "$env:ProgramFiles\WindowsPowerShell\Scripts\Get-WindowsAutopilotInfo.ps1" -Online</pre>
+          <div class="actions">
+            <button class="btn btn-copy" data-copy-btn>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Kopieren</span>
+            </button>
+          </div>
+        </div>
+        <p style="margin-top:10px">Anmeldefenster mit dem Entra-Admin-Konto bestätigen, warten bis „Device assigned“ erscheint, dann neu starten (<code class="inline">shutdown /r /t 0</code>) bzw. den PC zurücksetzen.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+        Nur Hash auf USB-Stick sichern (ohne Anmeldung)
+      </summary>
+      <div class="details-body">
+        <p>Wenn die Anmeldung nicht klappt: Hash als CSV sichern und die Datei an die IT geben. Die CSV wird zusätzlich auf jeden eingesteckten USB-Stick unter <code class="inline">\Autopilot\</code> geschrieben.</p>
+        <h4>Mit Internet</h4>
+        <div class="cmd">
+          <pre data-copy>$AutopilotArgs=@{OfflineOnly=$true}; irm https://setup.fgm-mm.de/go.ps1 | iex</pre>
+          <div class="actions">
+            <button class="btn btn-copy" data-copy-btn>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Kopieren</span>
+            </button>
+          </div>
+        </div>
+        <h4>Ganz ohne Internet</h4>
+        <p>Skript vorab auf einen USB-Stick laden, am PC in der PowerShell ausführen (Laufwerksbuchstaben anpassen):</p>
+        <div class="btn-row"><a class="btn btn-outline" href="autopilot.ps1" download>autopilot.ps1 herunterladen</a></div>
+        <div class="cmd">
+          <pre data-copy>powershell -ExecutionPolicy Bypass -File D:\autopilot.ps1 -OfflineOnly</pre>
+          <div class="actions">
+            <button class="btn btn-copy" data-copy-btn>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Kopieren</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <details>
+      <summary>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>
+        Probleme &amp; Lösungen
+      </summary>
+      <div class="details-body">
+        <h4>„SSL/TLS“- oder Verbindungsfehler beim Laden</h4>
+        <p>Datum/Uhrzeit im BIOS prüfen, LAN-Kabel nutzen. Dann diese längere Variante eintippen:</p>
+        <div class="cmd">
+          <pre data-copy>[Net.ServicePointManager]::SecurityProtocol=3072; irm https://setup.fgm-mm.de/go.ps1 | iex</pre>
+          <div class="actions">
+            <button class="btn btn-copy" data-copy-btn>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Kopieren</span>
+            </button>
+          </div>
+        </div>
+
+        <h4><kbd>Umschalt</kbd> + <kbd>F10</kbd> macht nichts</h4>
+        <p>Zusätzlich <kbd>Fn</kbd> gedrückt halten. Das funktioniert nur im Setup, nicht nach der Anmeldung.</p>
+
+        <h4>„Gerät ist bei einem anderen Unternehmen registriert“</h4>
+        <p>Typisch bei Refurbished-Ware: Der Vorbesitzer hat den PC nicht aus seinem Autopilot entfernt. Seriennummer an den Lieferanten geben – nach der Freigabe Skript einfach erneut starten.</p>
+
+        <h4>Anmeldung per Code wird blockiert</h4>
+        <p>Das Skript bietet automatisch ein Anmeldefenster als Alternative an. Mit <kbd>J</kbd> bestätigen.</p>
+
+        <h4>Profil wird nicht zugewiesen</h4>
+        <p>Manchmal braucht Intune länger. Ein paar Minuten warten und das Skript erneut starten – bereits registrierte Geräte werden erkannt, es wird nichts doppelt angelegt.</p>
+
+        <h4>Nach dem Neustart kommt das normale Windows-Setup statt Autopilot</h4>
+        <p>Das Profil war beim Neustart noch nicht da. Im Setup erneut <kbd>Umschalt</kbd> + <kbd>F10</kbd>, Skript starten, auf „Profil zugewiesen“ warten. Notfalls PC noch einmal zurücksetzen.</p>
+
+        <h4>„Windows Home“-Warnung</h4>
+        <p>Autopilot funktioniert nur mit Windows Pro, Enterprise oder Education. Gerät an die IT geben.</p>
+
+        <h4>Wo finde ich das Protokoll?</h4>
+        <p><code class="inline">C:\ProgramData\FGM-Autopilot\</code> – dort liegen Log-Datei und CSV-Sicherung.</p>
+      </div>
+    </details>
+  </div>
+
+  <footer class="card-foot">
+    Nach dem Neustart erscheint die Anmeldeseite des Unternehmens – ab hier läuft die Einrichtung über Autopilot automatisch.
+    Wenn etwas nicht klappt: Screenshot vom Fehler machen und an die IT schicken.
+  </footer>
+</main>
+
+<p class="page-foot">Interne Seite der IT · F/G/M Mettchen Müller GmbH &amp; Co. KG · <a href="autopilot.ps1">Skript ansehen</a></p>
+
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-label="Befehl groß anzeigen">
+  <button class="btn btn-ghost close" id="overlay-close">Schließen ✕</button>
+  <div class="big" id="big"></div>
+  <div class="legend"><span style="border-bottom:2px dotted #6b7480">&nbsp;&nbsp;&nbsp;</span> = Leerzeichen &nbsp;·&nbsp; <span style="color:#f5b942">|</span> = <kbd>AltGr</kbd> + <kbd>&lt;</kbd></div>
+</div>
+
+<script>
+(function () {
+  // Tabs
+  var tabs = document.querySelectorAll('.tab');
+  function select(tab) {
+    tabs.forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute('aria-selected', on);
+      document.getElementById(t.getAttribute('aria-controls')).classList.toggle('active', on);
+    });
+  }
+  tabs.forEach(function (t) { t.addEventListener('click', function () { select(t); history.replaceState(null, '', '#' + t.id.slice(2)); }); });
+  var initial = document.getElementById('t-' + location.hash.slice(1));
+  if (initial) select(initial);
+
+  // Copy buttons
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy') ? resolve() : reject(); } catch (e) { reject(e); }
+      document.body.removeChild(ta);
+    });
+  }
+  document.querySelectorAll('[data-copy-btn]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var pre = btn.closest('.cmd').querySelector('pre[data-copy]');
+      var label = btn.querySelector('span');
+      copyText(pre.textContent.trim()).then(function () {
+        btn.classList.add('done'); label.textContent = 'Kopiert';
+        setTimeout(function () { btn.classList.remove('done'); label.textContent = 'Kopieren'; }, 1800);
+      }, function () { label.textContent = 'Strg+C'; });
+    });
+  });
+
+  // Big view for typing
+  var overlay = document.getElementById('overlay'), big = document.getElementById('big');
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  document.querySelectorAll('[data-big]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var text = btn.closest('.cmd').querySelector('pre[data-copy]').textContent.trim();
+      big.innerHTML = esc(text).split(' ').join('<span class="sp"></span>').replace(/\|/g, '<span class="pipe">|</span>');
+      overlay.classList.add('show');
+    });
+  });
+  function hide() { overlay.classList.remove('show'); }
+  document.getElementById('overlay-close').addEventListener('click', hide);
+  overlay.addEventListener('click', function (e) { if (e.target === overlay) hide(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(); });
+})();
+</script>
+</body>
+</html>
