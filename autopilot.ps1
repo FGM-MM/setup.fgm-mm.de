@@ -43,7 +43,10 @@ param(
     [switch]$SkipProfileWait,
 
     # Am Ende keinen Neustart / Reset anbieten.
-    [switch]$NoRestart
+    [switch]$NoRestart,
+
+    # Testlauf: alles prüfen und anmelden, aber NICHTS in Intune ändern, nicht warten, nicht neu starten.
+    [switch]$DryRun
 )
 
 # =============================================================================
@@ -203,6 +206,20 @@ function Test-IsOobe {
     return $false
 }
 
+# Verhindert Standby/Bildschirmabschaltung während das Skript läuft (Laptops im Akkubetrieb)
+function Set-KeepAwake {
+    param([bool]$On)
+    try {
+        if (-not ('Fgm.Power' -as [type])) {
+            Add-Type -Namespace Fgm -Name Power -ErrorAction Stop -MemberDefinition `
+                '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
+        }
+        # ES_CONTINUOUS (0x80000000) | ES_SYSTEM_REQUIRED (0x1) | ES_DISPLAY_REQUIRED (0x2)
+        $flags = if ($On) { [Convert]::ToUInt32('80000003', 16) } else { [Convert]::ToUInt32('80000000', 16) }
+        [void](('Fgm.Power' -as [type])::SetThreadExecutionState($flags))
+    } catch { }
+}
+
 function Initialize-Environment {
     Write-Step 1 'Vorbereitung'
 
@@ -228,10 +245,12 @@ function Initialize-Environment {
     New-Item -ItemType Directory -Path $Config.WorkDir -Force | Out-Null
     $Script:LogFile = Join-Path $Config.WorkDir ("log_{0:yyyyMMdd_HHmmss}.txt" -f (Get-Date))
     try { Start-Transcript -Path $Script:LogFile -Force | Out-Null; Write-Info "Protokoll: $($Script:LogFile)" } catch { }
+    Set-KeepAwake $true
+    if ($DryRun) { Write-Warn 'TESTLAUF (-DryRun): In Intune wird nichts verändert, kein Neustart/Reset.' }
 
     $Script:IsOobe = Test-IsOobe
     if ($Script:IsOobe) { Write-Ok 'Modus: Windows-Setup (OOBE) - am Ende wird neu gestartet' }
-    else                { Write-Ok 'Modus: Windows-Desktop - am Ende wird "PC zurücksetzen" angeboten' }
+    else                { Write-Ok 'Modus: Windows-Desktop - am Ende wird "PC zurücksetzen" angeboten'; Show-LocalJoinState }
 
     # Windows-Edition prüfen (Home unterstützt kein Entra Join / Autopilot)
     try {
@@ -270,70 +289,145 @@ function Get-HttpStatusCode {
     return 0
 }
 
-# Gibt das Date-Headerfeld zurück, wenn der Host erreichbar ist (egal welcher HTTP-Status), sonst $null.
-function Get-ServerDate {
-    param([string]$Url)
-    try {
-        $resp = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec 15
-        return [datetime]::Parse($resp.Headers['Date']).ToUniversalTime()
-    } catch {
-        $r = $_.Exception.Response
-        if ($r) {
-            try {
-                $d = $null
-                if ($r.Headers -is [System.Net.WebHeaderCollection]) { $d = $r.Headers['Date'] }
-                elseif ($r.Headers.Date) { $d = $r.Headers.Date.Value.UtcDateTime.ToString('R') }
-                if ($d) { return [datetime]::Parse($d).ToUniversalTime() }
-            } catch { }
-            return [datetime]::UtcNow  # erreichbar, aber ohne Datum
-        }
-        return $null
+# Kompletter Fehlertext inkl. innerer Exceptions (dort steht z.B. der eigentliche TLS-/DNS-Fehler)
+function Get-ExceptionText {
+    param($Exception)
+    $msgs = @()
+    $e = $Exception
+    while ($e) { $msgs += $e.Message; $e = $e.InnerException }
+    return (($msgs | Where-Object { $_ } | Select-Object -Unique) -join ' -> ')
+}
+
+# HTTP-Date (RFC 1123) kulturunabhängig parsen. [datetime]::Parse scheitert auf deutschem
+# Windows an "Tue, 08 Dec 2026 ..." - deshalb immer InvariantCulture.
+function ConvertFrom-HttpDate {
+    param($Value)
+    if ($Value -is [array]) { $Value = $Value[0] }
+    if (-not $Value) { return $null }
+    $s   = "$Value".Trim()
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $sty = [Globalization.DateTimeStyles]::AssumeUniversal
+    foreach ($fmt in @('r', 'ddd, d MMM yyyy HH:mm:ss \G\M\T')) {
+        try { return [DateTimeOffset]::ParseExact($s, $fmt, $inv, $sty).UtcDateTime } catch { }
     }
+    try { return [DateTimeOffset]::Parse($s, $inv, $sty).UtcDateTime } catch { }
+    return $null
+}
+
+# Serverzeit aus einer Antwort lesen (PS 5.1 HttpWebResponse, PS 7 HttpResponseMessage, Invoke-WebRequest-Ergebnis)
+function Get-ResponseDate {
+    param($Response)
+    if (-not $Response) { return $null }
+    try {
+        if ($Response -is [System.Net.HttpWebResponse]) { return ConvertFrom-HttpDate $Response.Headers['Date'] }
+        if ($Response.GetType().FullName -eq 'System.Net.Http.HttpResponseMessage') {
+            $d = $Response.Headers.Date
+            if ($d) { return ([DateTimeOffset]$d).UtcDateTime }
+            return $null
+        }
+        return ConvertFrom-HttpDate $Response.Headers['Date']
+    } catch { return $null }
+}
+
+# Prüft eine URL. Reachable = irgendeine HTTP-Antwort kam zurück (auch 4xx), Ok = 2xx.
+function Invoke-Probe {
+    param([string]$Url, [int]$TimeoutSec = 15)
+    $r = [ordered]@{ Reachable = $false; Ok = $false; Utc = $null; Content = $null; Error = $null }
+    try {
+        $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction Stop
+        $r.Reachable = $true
+        $r.Ok        = $true
+        $r.Utc       = Get-ResponseDate $resp
+        $c = $resp.Content
+        if ($c -is [byte[]]) { $c = [Text.Encoding]::UTF8.GetString($c) }
+        $r.Content   = "$c"
+    } catch {
+        $r.Error = Get-ExceptionText $_.Exception
+        $resp = $null
+        try { $resp = $_.Exception.Response } catch { }
+        if ($resp) { $r.Reachable = $true; $r.Utc = Get-ResponseDate $resp }
+    }
+    return [pscustomobject]$r
+}
+
+# Systemuhr stellen, wenn sie mehr als 5 Minuten abweicht. Gibt $true zurück, wenn korrigiert wurde.
+function Sync-Clock {
+    param($ServerUtc, [string]$Source)
+    if (-not $ServerUtc) { return $false }
+    $skew = [math]::Abs(([datetime]::UtcNow - $ServerUtc).TotalMinutes)
+    if ($skew -le 5) { return $false }
+    Write-Warn ("Systemuhr weicht um {0:N0} Minuten ab - wird korrigiert (Quelle: {1})." -f $skew, $Source)
+    try {
+        Set-Date -Date $ServerUtc.ToLocalTime() -ErrorAction Stop | Out-Null
+        Write-Ok ("Uhrzeit gesetzt: {0:dd.MM.yyyy HH:mm}" -f (Get-Date))
+    } catch {
+        Write-Warn "Uhrzeit konnte nicht gesetzt werden: $($_.Exception.Message)"
+    }
+    # Zusätzlich Zeitdienst anstoßen (best effort, blockiert nicht)
+    try { Start-Service -Name w32time -ErrorAction SilentlyContinue } catch { }
+    try { Start-Process -FilePath w32tm.exe -ArgumentList '/resync', '/force' -WindowStyle Hidden -ErrorAction SilentlyContinue } catch { }
+    return $true
 }
 
 function Test-Connectivity {
     Write-Step 2 'Netzwerk & Uhrzeit'
 
-    $endpoints = @(
-        'https://login.microsoftonline.com/common/discovery/instance?api-version=1.1&authorization_endpoint=https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
-        'https://graph.microsoft.com/v1.0/$metadata'
-    )
+    $httpsTargets = [ordered]@{
+        'login.microsoftonline.com' = 'https://login.microsoftonline.com/common/discovery/instance?api-version=1.1&authorization_endpoint=https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
+        'graph.microsoft.com'       = 'https://graph.microsoft.com/v1.0/$metadata'
+    }
 
-    $attempt = 0
+    $round = 0
     while ($true) {
-        $attempt++
-        $dates = foreach ($e in $endpoints) { Get-ServerDate -Url $e }
-        if (@($dates | Where-Object { $_ }).Count -eq $endpoints.Count) { break }
+        $round++
 
-        if ($attempt -le 3) {
-            Write-Info "Keine Verbindung zu Microsoft - neuer Versuch in 5 Sekunden ($attempt/3) ..."
+        # 1) Klartext-HTTP (Windows-Verbindungstest): funktioniert auch bei völlig falscher Uhr,
+        #    liefert die Uhrzeit und erkennt Anmeldeseiten (Gast-WLAN / Captive Portal).
+        $plain   = Invoke-Probe -Url 'http://www.msftconnecttest.com/connecttest.txt'
+        $captive = $plain.Ok -and ($plain.Content.Trim() -ne 'Microsoft Connect Test')
+        if ($plain.Reachable -and -not $captive) { [void](Sync-Clock -ServerUtc $plain.Utc -Source 'HTTP') }
+
+        # 2) HTTPS zu den Diensten, die wirklich gebraucht werden
+        $failed   = @()
+        $httpsUtc = $null
+        foreach ($name in $httpsTargets.Keys) {
+            $p = Invoke-Probe -Url $httpsTargets[$name]
+            if ($p.Reachable) { if (-not $httpsUtc) { $httpsUtc = $p.Utc } }
+            else { $failed += [pscustomobject]@{ Name = $name; Error = $p.Error } }
+        }
+
+        if ($failed.Count -eq 0) {
+            Write-Ok 'Microsoft-Dienste erreichbar'
+            if (-not (Sync-Clock -ServerUtc $httpsUtc -Source 'HTTPS')) {
+                Write-Ok ("Systemuhr korrekt ({0:dd.MM.yyyy HH:mm})" -f (Get-Date))
+            }
+            return
+        }
+
+        if ($round -le 3) {
+            Write-Info "Microsoft noch nicht erreichbar - neuer Versuch in 5 Sekunden ($round/3) ..."
             Start-Sleep -Seconds 5
             continue
         }
-        Write-Bad 'Keine Internetverbindung zu Microsoft (login.microsoftonline.com / graph.microsoft.com).'
-        Write-Info 'Mögliche Lösungen:'
-        Write-Info '  - LAN-Kabel einstecken (am einfachsten)'
-        Write-Info '  - Im Setup-Fenster (hinter diesem Fenster) bis zum WLAN-Schritt gehen und verbinden'
-        Write-Info '  - Gast-/Hotspot-Netze mit Anmeldeseite funktionieren NICHT'
-        if (-not (Read-YesNo 'Erneut prüfen?' $true)) { Stop-WithError 'Keine Netzwerkverbindung.' @('PC mit dem Internet verbinden und Skript erneut starten.') }
-        $attempt = 0
-    }
-    Write-Ok 'Microsoft-Dienste erreichbar'
 
-    # Uhrzeit prüfen - weicht sie stark ab, schlagen Anmeldung und TLS fehl
-    $serverUtc = @($dates | Where-Object { $_ })[0]
-    $skew = [math]::Abs(([datetime]::UtcNow - $serverUtc).TotalMinutes)
-    if ($skew -gt 5) {
-        Write-Warn ("Systemuhr weicht um {0:N0} Minuten ab - wird korrigiert." -f $skew)
-        try {
-            Set-Date -Date $serverUtc.ToLocalTime() | Out-Null
-            Write-Ok ("Uhrzeit gesetzt: {0:dd.MM.yyyy HH:mm}" -f (Get-Date))
-        } catch {
-            Write-Warn 'Uhrzeit konnte nicht gesetzt werden - Anmeldung kann fehlschlagen.'
+        Write-Bad ('Keine Verbindung zu: ' + (($failed | ForEach-Object { $_.Name }) -join ', '))
+        foreach ($f in $failed) { Write-Info ("  {0}: {1}" -f $f.Name, $f.Error) }
+        if ($captive) {
+            Write-Warn 'Das Netzwerk leitet auf eine Anmeldeseite um (Gast-WLAN / Hotspot).'
+            Write-Info '  -> LAN-Kabel oder ein anderes Netzwerk verwenden.'
+        } elseif ($plain.Ok) {
+            Write-Warn 'Internet funktioniert, aber HTTPS zu Microsoft nicht.'
+            Write-Info '  -> Firewall/Proxy mit TLS-Inspection? Datum/Uhrzeit im BIOS prüfen.'
+        } else {
+            Write-Info 'Mögliche Lösungen:'
+            Write-Info '  - LAN-Kabel einstecken (am einfachsten)'
+            Write-Info '  - Im Setup-Fenster (hinter diesem Fenster) bis zum WLAN-Schritt gehen und verbinden'
+            Write-Info '  - Gast-/Hotspot-Netze mit Anmeldeseite funktionieren NICHT'
         }
-        try { Start-Process -FilePath w32tm.exe -ArgumentList '/resync', '/force' -WindowStyle Hidden -ErrorAction SilentlyContinue } catch { }
-    } else {
-        Write-Ok 'Systemuhr korrekt'
+        if (-not (Read-YesNo 'Erneut prüfen?' $true)) {
+            Stop-WithError 'Keine Netzwerkverbindung zu Microsoft.' @('PC mit dem Internet verbinden und Skript erneut starten.')
+        }
+        $round = 0
     }
 }
 
@@ -353,6 +447,7 @@ function Get-DeviceInfo {
         Manufacturer = if ($cs) { "$($cs.Manufacturer)".Trim() } else { '' }
         Model        = if ($cs) { "$($cs.Model)".Trim() } else { '' }
         Hash         = $null
+        SerialTrusted = $false
     }
 
     # Hardware-Hash über die MDM-WMI-Bridge (wie Get-WindowsAutopilotInfo)
@@ -362,7 +457,21 @@ function Get-DeviceInfo {
                     -Filter "InstanceID='Ext' AND ParentID='./DevDetail'" -OperationTimeoutSec 60
             if ($dd -and $dd.DeviceHardwareData) { $info.Hash = $dd.DeviceHardwareData }
         } catch {
-            Write-Info "Hash-Abfrage Versuch $i fehlgeschlagen: $($_.Exception.Message)"
+            Write-Info "Hash-Abfrage (CIM) Versuch $i fehlgeschlagen: $($_.Exception.Message)"
+        }
+        # Fallback: klassisches WMI (nur Windows PowerShell 5.1)
+        if (-not $info.Hash -and (Get-Command -Name Get-WmiObject -ErrorAction SilentlyContinue)) {
+            try {
+                $dd = Get-WmiObject -Namespace 'root/cimv2/mdm/dmmap' -Class 'MDM_DevDetail_Ext01' `
+                        -Filter "InstanceID='Ext' AND ParentID='./DevDetail'" -ErrorAction Stop
+                if ($dd -and $dd.DeviceHardwareData) { $info.Hash = $dd.DeviceHardwareData }
+            } catch { }
+        }
+        # Plausibilität: der Hash ist Base64 und mehrere KB groß
+        if ($info.Hash) {
+            $valid = $false
+            try { $valid = ([Convert]::FromBase64String($info.Hash).Length -gt 1000) } catch { }
+            if (-not $valid) { Write-Info "Hash-Abfrage Versuch ${i}: Ergebnis unplausibel, neuer Versuch."; $info.Hash = $null }
         }
         if (-not $info.Hash) { Start-Sleep -Seconds (3 * $i) }
     }
@@ -376,14 +485,20 @@ function Get-DeviceInfo {
     }
 
     Write-Ok ("Gerät: {0} {1}" -f $info.Manufacturer, $info.Model)
-    if (-not $info.Serial -or $info.Serial -match 'O\.?E\.?M|Default string|System Serial|^0+$|None') {
-        Write-Warn "Seriennummer ungewöhnlich: '$($info.Serial)' - Registrierung klappt trotzdem, das Gerät ist in Intune aber schlecht zu finden."
+    Save-HashCsv -Info $info
+    # Generische Platzhalter-Seriennummern (White-Label-Mainboards) sind nicht eindeutig
+    $info.SerialTrusted = [bool]($info.Serial -and $info.Serial.Length -ge 4 -and
+        $info.Serial -notmatch 'O\.?E\.?M|Default|System Serial|To be filled|Not Specified|Not Available|Not Applicable|None|Chassis Serial|^0+$|^1234567')
+    if (-not $info.SerialTrusted) {
+        Write-Warn "Seriennummer ungewöhnlich: '$($info.Serial)' - nicht eindeutig."
+        Write-Warn 'Die Registrierung ist möglich, das Gerät ist in Intune aber schwer zuzuordnen.'
+        if (-not (Read-YesNo 'Trotzdem fortfahren?' $false)) {
+            Stop-WithError 'Abgebrochen: keine eindeutige Seriennummer.' @('Gerät an die IT geben. Die CSV-Sicherung wurde trotzdem erstellt.')
+        }
     } else {
         Write-Ok ("Seriennummer: {0}" -f $info.Serial)
     }
     Write-Ok ("Hardware-Hash ausgelesen ({0:N0} Zeichen)" -f $info.Hash.Length)
-
-    Save-HashCsv -Info $info
     return $info
 }
 
@@ -598,18 +713,23 @@ function Invoke-Graph {
         [ValidateSet('GET', 'POST', 'DELETE', 'PATCH')] [string]$Method = 'GET',
         [Parameter(Mandatory)] [string]$Path,
         $Body,
-        [int]$MaxAttempts = 6
+        [int]$MaxAttempts = 6,
+        # Abweichendes Token (z.B. für optionale Zusatzberechtigungen)
+        [string]$Token,
+        # 403 als normalen Fehler werfen statt das Skript abzubrechen (für optionale Prüfungen)
+        [switch]$SoftFail
     )
     $uri = if ($Path -match '^https://') { $Path } else { "$($Script:GraphBase)/$($Path.TrimStart('/'))" }
     $refreshedOn401 = $false
 
     for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
-        if ((Get-Date) -ge $Script:Auth.ExpiresAt) { Update-Auth | Out-Null }
+        if (-not $Token -and (Get-Date) -ge $Script:Auth.ExpiresAt) { Update-Auth | Out-Null }
+        $bearer = if ($Token) { $Token } else { $Script:Auth.AccessToken }
 
         $params = @{
             Method      = $Method
             Uri         = $uri
-            Headers     = @{ Authorization = "Bearer $($Script:Auth.AccessToken)" }
+            Headers     = @{ Authorization = "Bearer $bearer" }
             ContentType = 'application/json; charset=utf-8'
             TimeoutSec  = 60
             ErrorAction = 'Stop'
@@ -626,9 +746,12 @@ function Invoke-Graph {
             $detail = $_.ErrorDetails.Message
             if (-not $detail) { $detail = $_.Exception.Message }
 
-            if ($status -eq 401 -and -not $refreshedOn401) {
+            if ($status -eq 401 -and -not $refreshedOn401 -and -not $Token) {
                 $refreshedOn401 = $true
                 if (Update-Auth) { $attempt--; continue }
+            }
+            if ($status -eq 403 -and $SoftFail) {
+                throw [System.UnauthorizedAccessException]::new("Graph $Method $Path verweigert (HTTP 403)")
             }
             if ($status -eq 403) {
                 Stop-WithError 'Keine Berechtigung für Autopilot (HTTP 403).' @(
@@ -663,31 +786,131 @@ function Update-Auth {
 }
 
 # =============================================================================
+#  Intune-Status (nur Information, es wird nichts gelöscht)
+# =============================================================================
+function Format-GraphDate {
+    param($Value)
+    if (-not $Value) { return '-' }
+    try { return ([datetime]$Value).ToLocalTime().ToString('dd.MM.yyyy HH:mm') } catch { return "$Value" }
+}
+
+# Zusatz-Token per Refresh Token holen (ohne erneute Anmeldung). Klappt nur, wenn die Berechtigung
+# für die App im Tenant bereits freigegeben ist - sonst $null.
+function Get-OptionalToken {
+    param([string]$Scope)
+    if ($Script:Auth.Method -ne 'DeviceCode' -or -not $Script:Auth.RefreshToken) { return $null }
+    try {
+        $tok = Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$($Config.TenantId)/oauth2/v2.0/token" -TimeoutSec 30 -Body @{
+            grant_type    = 'refresh_token'
+            client_id     = $Config.ClientId
+            refresh_token = $Script:Auth.RefreshToken
+            scope         = $Scope
+        }
+        return $tok.access_token
+    } catch { return $null }
+}
+
+# Lokaler Zustand: ist dieser PC gerade mit Entra ID / einer Domäne / einem MDM verbunden?
+function Show-LocalJoinState {
+    try {
+        $map = @{}
+        foreach ($l in @(& dsregcmd.exe /status 2>$null)) {
+            if ($l -match '^\s*(\w+)\s*:\s*(.*)$' -and -not $map.ContainsKey($Matches[1])) { $map[$Matches[1]] = $Matches[2].Trim() }
+        }
+        if ($map['AzureAdJoined'] -eq 'YES') {
+            $tn = if ($map['TenantName']) { $map['TenantName'] } else { $map['TenantId'] }
+            Write-Info ("Dieser PC ist aktuell mit Entra ID verbunden: {0}" -f $tn)
+        }
+        if ($map['DomainJoined'] -eq 'YES') { Write-Info 'Dieser PC ist aktuell Mitglied einer AD-Domäne.' }
+    } catch { }
+    try {
+        $mdm = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Enrollments' -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
+            Where-Object { $_.ProviderID -eq 'MS DM Server' }
+        if ($mdm) { Write-Info 'Dieser PC ist aktuell in einer MDM-Verwaltung (z.B. Intune) registriert.' }
+    } catch { }
+}
+
+# Gibt es in Intune schon einen verwalteten Geräteeintrag mit dieser Seriennummer?
+# Benötigt DeviceManagementManagedDevices.Read.All - fehlt die Freigabe, wird die Prüfung übersprungen.
+function Show-IntuneStatus {
+    param($Info)
+    if (-not $Info.SerialTrusted) { return }
+    $s    = $Info.Serial.Replace("'", "''")
+    $path = 'deviceManagement/managedDevices?$filter=' + [uri]::EscapeDataString("serialNumber eq '$s'") +
+            '&$select=id,deviceName,lastSyncDateTime,enrolledDateTime,operatingSystem'
+    $res = $null
+    try { $res = Invoke-Graph -Path $path -MaxAttempts 3 -SoftFail }
+    catch {
+        $tok = Get-OptionalToken 'https://graph.microsoft.com/DeviceManagementManagedDevices.Read.All'
+        if ($tok) { try { $res = Invoke-Graph -Path $path -MaxAttempts 3 -SoftFail -Token $tok } catch { } }
+    }
+    if (-not $res) {
+        Write-Info 'Intune-Geräteliste nicht prüfbar (Berechtigung DeviceManagementManagedDevices.Read.All fehlt) - übersprungen.'
+        return
+    }
+    $devs = @($res.value)
+    if ($devs.Count -eq 0) { Write-Ok 'Kein bestehender Intune-Geräteeintrag mit dieser Seriennummer.'; return }
+
+    Write-Warn ("Diese Seriennummer ist bereits in Intune verwaltet ({0} Eintrag/Einträge):" -f $devs.Count)
+    foreach ($d in $devs) {
+        Write-Info ("  {0}  |  registriert: {1}  |  letzter Kontakt: {2}" -f $d.deviceName, (Format-GraphDate $d.enrolledDateTime), (Format-GraphDate $d.lastSyncDateTime))
+    }
+    Write-Info 'Nach dem Zurücksetzen entsteht ein NEUER Eintrag. Den alten danach in Intune löschen (passiert nicht automatisch).'
+}
+
+# =============================================================================
 #  Schritt 5: Registrierung
 # =============================================================================
-function Find-AutopilotDevice {
+function Find-AutopilotDevices {
     param([string]$Serial)
-    if (-not $Serial) { return $null }
+    if (-not $Serial) { return @() }
     $s = $Serial.Replace("'", "''")
     $filter = [uri]::EscapeDataString("contains(serialNumber,'$s')")
     $res = Invoke-Graph -Path "deviceManagement/windowsAutopilotDeviceIdentities?`$filter=$filter"
-    return @($res.value | Where-Object { $_.serialNumber -eq $Serial }) | Select-Object -First 1
+    return @($res.value | Where-Object { $_.serialNumber -eq $Serial })
 }
 
 function Register-Device {
     param($Info)
     Write-Step 5 'Registrierung in Windows Autopilot'
+    Show-IntuneStatus -Info $Info
 
-    $existing = Find-AutopilotDevice -Serial $Info.Serial
-    if ($existing) {
+    # Bestehende Einträge mit dieser Seriennummer merken, damit nach dem Import
+    # eindeutig der NEUE Eintrag gefunden wird (wichtig bei generischen Seriennummern).
+    $before    = @(Find-AutopilotDevices -Serial $Info.Serial)
+    $beforeIds = @($before | ForEach-Object { $_.id })
+
+    if ($Info.SerialTrusted -and $before.Count -gt 1) {
+        Stop-WithError ("Die Seriennummer {0} ist {1}x in Autopilot vorhanden." -f $Info.Serial, $before.Count) @(
+            'Doppelte Einträge in Intune prüfen: Geräte > Windows > Registrierung > Geräte.',
+            'Danach das Skript erneut starten.'
+        )
+    }
+    if ($Info.SerialTrusted -and $before.Count -eq 1) {
+        $existing = $before[0]
         Write-Ok 'Gerät ist bereits in Autopilot registriert - Import wird übersprungen.'
+        Write-Info ("Profil-Status: {0}  |  Enrollment-Status: {1}" -f $existing.deploymentProfileAssignmentStatus, $existing.enrollmentState)
+        if ($existing.enrollmentState -eq 'enrolled') { Write-Info 'Laut Autopilot wurde dieses Gerät schon einmal über Autopilot in Intune registriert.' }
         if ($GroupTag -and $existing.groupTag -ne $GroupTag) {
-            Write-Info ("Group Tag wird aktualisiert: '{0}' -> '{1}'" -f $existing.groupTag, $GroupTag)
-            try {
-                Invoke-Graph -Method POST -Path "deviceManagement/windowsAutopilotDeviceIdentities/$($existing.id)/updateDeviceProperties" -Body @{ groupTag = $GroupTag } | Out-Null
-            } catch { Write-Warn "Group Tag konnte nicht gesetzt werden: $($_.Exception.Message)" }
+            if ($DryRun) {
+                Write-Info ("DryRun: Group Tag würde aktualisiert: '{0}' -> '{1}'" -f $existing.groupTag, $GroupTag)
+            } else {
+                Write-Info ("Group Tag wird aktualisiert: '{0}' -> '{1}'" -f $existing.groupTag, $GroupTag)
+                try {
+                    Invoke-Graph -Method POST -Path "deviceManagement/windowsAutopilotDeviceIdentities/$($existing.id)/updateDeviceProperties" -Body @{ groupTag = $GroupTag } | Out-Null
+                } catch { Write-Warn "Group Tag konnte nicht gesetzt werden: $($_.Exception.Message)" }
+            }
         }
         return $existing
+    }
+    if (-not $Info.SerialTrusted -and $before.Count) {
+        Write-Warn ("{0} Autopilot-Eintrag/Einträge mit derselben (generischen) Seriennummer gefunden - werden nicht verwendet." -f $before.Count)
+    }
+
+    if ($DryRun) {
+        Write-Ok 'DryRun: Gerät ist noch nicht in Autopilot - würde jetzt importiert. Es wurde nichts hochgeladen.'
+        return $null
     }
 
     $body = [ordered]@{
@@ -708,12 +931,21 @@ function Register-Device {
     $imp = Invoke-Graph -Method POST -Path 'deviceManagement/importedWindowsAutopilotDeviceIdentities' -Body $body
     Write-Ok 'Hardware-Hash hochgeladen - warte auf Verarbeitung durch Microsoft ...'
 
-    $start = Get-Date
+    # Import-Status abfragen. Einzelne Fehler (z.B. 404 direkt nach dem Anlegen) werden toleriert.
+    $start  = Get-Date
     $status = $null
+    $errors = 0
     while (((Get-Date) - $start).TotalMinutes -lt 20) {
         Start-Sleep -Seconds 10
-        $cur = Invoke-Graph -Path "deviceManagement/importedWindowsAutopilotDeviceIdentities/$($imp.id)"
-        $status = $cur.state
+        try {
+            $cur    = Invoke-Graph -Path "deviceManagement/importedWindowsAutopilotDeviceIdentities/$($imp.id)" -MaxAttempts 2
+            $status = $cur.state
+            $errors = 0
+        } catch {
+            $errors++
+            if ($errors -ge 6) { Write-Host ''; Write-Warn "Import-Status nicht abrufbar: $($_.Exception.Message)"; break }
+            continue
+        }
         Write-Host ("`r        ···  Import-Status: {0,-10} ({1:mm\:ss})   " -f $status.deviceImportStatus, ((Get-Date) - $start)) -NoNewline -ForegroundColor Gray
         if ($status.deviceImportStatus -in @('complete', 'error')) { break }
     }
@@ -722,9 +954,10 @@ function Register-Device {
     # Importeintrag aufräumen (wie WindowsAutopilotIntune)
     try { Invoke-Graph -Method DELETE -Path "deviceManagement/importedWindowsAutopilotDeviceIdentities/$($imp.id)" -MaxAttempts 2 | Out-Null } catch { }
 
-    if ($status.deviceImportStatus -eq 'error') {
+    $alreadyAssigned = $false
+    if ($status -and $status.deviceImportStatus -eq 'error') {
         switch ($status.deviceErrorCode) {
-            806 { Write-Ok 'Gerät war bereits registriert (ZtdDeviceAlreadyAssigned).' }
+            806 { $alreadyAssigned = $true; Write-Ok 'Hardware-Hash war bereits in Autopilot registriert (ZtdDeviceAlreadyAssigned).' }
             808 {
                 Stop-WithError 'Das Gerät ist noch im Autopilot eines ANDEREN Unternehmens registriert (ZtdDeviceAssignedToOtherTenant).' @(
                     'Typisch bei Refurbished-Geräten: Der Vorbesitzer/Lieferant muss das Gerät aus seinem Autopilot entfernen.',
@@ -739,8 +972,8 @@ function Register-Device {
                 )
             }
         }
-    } elseif ($status.deviceImportStatus -ne 'complete') {
-        Write-Warn 'Der Import dauert ungewöhnlich lange - prüfe direkt in Autopilot ...'
+    } elseif (-not $status -or $status.deviceImportStatus -ne 'complete') {
+        Write-Warn 'Import-Status unklar - prüfe direkt in der Autopilot-Geräteliste ...'
     } else {
         Write-Ok 'Import abgeschlossen'
     }
@@ -749,19 +982,36 @@ function Register-Device {
     try { Invoke-Graph -Method POST -Path 'deviceManagement/windowsAutopilotSettings/sync' -MaxAttempts 1 | Out-Null } catch { }
 
     # Warten, bis das Gerät in der Autopilot-Liste auftaucht
-    $start = Get-Date
-    while (((Get-Date) - $start).TotalMinutes -lt 15) {
-        $dev = Find-AutopilotDevice -Serial $Info.Serial
-        if ($dev) {
-            Write-Host ''
-            Write-Ok 'Gerät ist in Autopilot sichtbar'
-            return $dev
+    $limit  = if ($alreadyAssigned) { 3 } else { 15 }
+    $start  = Get-Date
+    $errors = 0
+    while (((Get-Date) - $start).TotalMinutes -lt $limit) {
+        $found = $null
+        try { $found = @(Find-AutopilotDevices -Serial $Info.Serial); $errors = 0 }
+        catch {
+            $errors++
+            if ($errors -ge 6) { throw }
+        }
+        if ($found) {
+            $new = @($found | Where-Object { $beforeIds -notcontains $_.id })
+            if ($new.Count -eq 1) { Write-Host ''; Write-Ok 'Gerät ist in Autopilot sichtbar'; return $new[0] }
+            if ($new.Count -gt 1) {
+                Write-Host ''
+                Stop-WithError 'Mehrere neue Autopilot-Einträge mit dieser Seriennummer - Zuordnung nicht eindeutig.' @('In Intune unter Geräte > Windows > Registrierung > Geräte prüfen.')
+            }
+            if ($Info.SerialTrusted -and $found.Count -eq 1) { Write-Host ''; Write-Ok 'Gerät ist in Autopilot sichtbar'; return $found[0] }
         }
         Write-Host ("`r        ···  Warte auf Autopilot-Eintrag ({0:mm\:ss}) ...   " -f ((Get-Date) - $start)) -NoNewline -ForegroundColor Gray
         Start-Sleep -Seconds 15
     }
     Write-Host ''
-    Stop-WithError 'Das Gerät taucht nach 15 Minuten nicht in Autopilot auf.' @(
+    if ($alreadyAssigned) {
+        Stop-WithError 'Der Hash ist bereits registriert, aber nicht unter dieser Seriennummer zu finden.' @(
+            'Vermutlich wurde das Gerät früher mit anderer Seriennummer (z.B. nach Mainboard-Tausch) registriert.',
+            'In Intune unter Geräte > Windows > Registrierung > Geräte prüfen und ggf. den alten Eintrag löschen.'
+        )
+    }
+    Stop-WithError "Das Gerät taucht nach $limit Minuten nicht in Autopilot auf." @(
         'In Intune unter Geräte > Windows > Registrierung > Geräte nach der Seriennummer suchen.',
         "Seriennummer: $($Info.Serial)",
         'Skript kann gefahrlos erneut gestartet werden.'
@@ -863,11 +1113,16 @@ function Complete-Setup {
             $exe = Join-Path $env:windir 'System32\systemreset.exe'
             if (-not (Test-Path $exe)) { $exe = Join-Path $env:windir 'Sysnative\systemreset.exe' }
             try {
-                Start-Process -FilePath $exe -ArgumentList '-factoryreset'
+                Start-Process -FilePath $exe -ArgumentList '-factoryreset' -ErrorAction Stop
                 Write-Ok 'Assistent gestartet: "Alles entfernen" wählen und bestätigen.'
             } catch {
-                Write-Warn 'Assistent konnte nicht gestartet werden.'
-                Write-Info 'Manuell: Einstellungen > System > Wiederherstellung > PC zurücksetzen > Alles entfernen'
+                Write-Warn 'Assistent konnte nicht direkt gestartet werden - öffne die Wiederherstellungs-Einstellungen ...'
+                try {
+                    Start-Process -FilePath 'ms-settings:recovery' -ErrorAction Stop
+                    Write-Info 'Dort: "PC zurücksetzen" > "Alles entfernen"'
+                } catch {
+                    Write-Info 'Manuell: Einstellungen > System > Wiederherstellung > PC zurücksetzen > Alles entfernen'
+                }
             }
         } else {
             Write-Info 'Manuell: Einstellungen > System > Wiederherstellung > PC zurücksetzen > Alles entfernen'
@@ -888,12 +1143,22 @@ try {
         $info = Get-DeviceInfo
         Write-Box -Color Green -Lines @('Hash gesichert. CSV in Intune importieren:', 'Geräte > Windows > Registrierung > Geräte > Importieren')
     } else {
+        if ($DryRun) { $Script:TotalSteps = 5 }
         Test-Connectivity
         $info = Get-DeviceInfo
         Connect-Admin
         $device = Register-Device -Info $info
-        $assigned = Wait-ProfileAssignment -Device $device
-        Complete-Setup -ProfileAssigned $assigned -Info $info
+        if ($DryRun) {
+            $state = if ($device) { "bereits registriert, Profil-Status: $($device.deploymentProfileAssignmentStatus)" } else { 'noch nicht registriert' }
+            Write-Box -Color Green -Lines @(
+                'TESTLAUF erfolgreich - in Intune wurde nichts verändert.',
+                ("Seriennummer: {0}" -f $info.Serial),
+                ("Autopilot:    {0}" -f $state)
+            )
+        } else {
+            $assigned = Wait-ProfileAssignment -Device $device
+            Complete-Setup -ProfileAssigned $assigned -Info $info
+        }
     }
 }
 catch {
@@ -912,6 +1177,7 @@ catch {
     if (-not (Test-FgmError $ex)) { Write-Host ($_.ScriptStackTrace) -ForegroundColor DarkGray }
 }
 finally {
+    Set-KeepAwake $false
     try { Stop-Transcript | Out-Null } catch { }
 }
 # FGM-AUTOPILOT-END
