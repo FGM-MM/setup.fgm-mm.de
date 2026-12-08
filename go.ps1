@@ -1,4 +1,4 @@
-# FGM Autopilot Setup - Bootstrap
+# FGM MM Autopilot Setup - Bootstrap
 #
 #   irm https://setup.fgm-mm.de/go.ps1 | iex
 #
@@ -62,7 +62,7 @@
     }
 
     Write-Host ''
-    Write-Host '  FGM Geraete-Setup wird geladen ...' -ForegroundColor Cyan
+    Write-Host '  FGM MM Geraete-Setup wird geladen ...' -ForegroundColor Cyan
 
     $text = $null
     $clockChecked = $false

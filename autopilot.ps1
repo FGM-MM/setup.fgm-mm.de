@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    FGM Autopilot-Setup: registriert diesen PC in Windows Autopilot (Intune).
+    FGM MM Autopilot-Setup: registriert diesen PC in Windows Autopilot (Intune).
 
 .DESCRIPTION
     Wird normalerweise über den Einzeiler gestartet:
@@ -54,7 +54,7 @@ param(
 # =============================================================================
 $Config = [ordered]@{
     # Tenant: 'organizations' = jedes Geschäftskonto. Besser: Tenant-ID (GUID) eintragen,
-    # dann können sich nur Konten aus dem FGM-Tenant anmelden.
+    # dann können sich nur Konten aus dem FGM-MM-Tenant anmelden.
     TenantId              = 'organizations'
 
     # Optional: erwartete Tenant-ID (GUID). Wenn gesetzt, bricht das Skript ab, falls
@@ -104,15 +104,15 @@ function Write-Line { param([string]$Text = '', [ConsoleColor]$Color = 'Gray') W
 function Write-Banner {
     Clear-Host
     Write-Host ''
-    Write-Host '   ███████╗ ██████╗ ███╗   ███╗' -ForegroundColor Cyan
-    Write-Host '   ██╔════╝██╔════╝ ████╗ ████║' -ForegroundColor Cyan
-    Write-Host '   █████╗  ██║  ███╗██╔████╔██║' -ForegroundColor Cyan
-    Write-Host '   ██╔══╝  ██║   ██║██║╚██╔╝██║' -ForegroundColor Cyan
-    Write-Host '   ██║     ╚██████╔╝██║ ╚═╝ ██║' -ForegroundColor Cyan
-    Write-Host '   ╚═╝      ╚═════╝ ╚═╝     ╚═╝' -ForegroundColor Cyan
+    Write-Host '   ███████╗ ██████╗ ███╗   ███╗   ███╗   ███╗███╗   ███╗' -ForegroundColor Cyan
+    Write-Host '   ██╔════╝██╔════╝ ████╗ ████║   ████╗ ████║████╗ ████║' -ForegroundColor Cyan
+    Write-Host '   █████╗  ██║  ███╗██╔████╔██║   ██╔████╔██║██╔████╔██║' -ForegroundColor Cyan
+    Write-Host '   ██╔══╝  ██║   ██║██║╚██╔╝██║   ██║╚██╔╝██║██║╚██╔╝██║' -ForegroundColor Cyan
+    Write-Host '   ██║     ╚██████╔╝██║ ╚═╝ ██║   ██║ ╚═╝ ██║██║ ╚═╝ ██║' -ForegroundColor Cyan
+    Write-Host '   ╚═╝      ╚═════╝ ╚═╝     ╚═╝   ╚═╝     ╚═╝╚═╝     ╚═╝' -ForegroundColor Cyan
     Write-Host ''
     Write-Host '   Geräte-Setup  ·  Windows Autopilot Registrierung' -ForegroundColor White
-    Write-Host '   ─────────────────────────────────────────────────' -ForegroundColor DarkGray
+    Write-Host '   ──────────────────────────────────────────────────────' -ForegroundColor DarkGray
     Write-Host ''
 }
 
@@ -693,7 +693,7 @@ function Connect-Admin {
     $Script:TenantIdOfToken = $claims.tid
 
     if ($Config.ExpectedTenantId -and $claims.tid -and $claims.tid -ne $Config.ExpectedTenantId) {
-        Stop-WithError "Falscher Tenant ($($claims.tid))." @('Mit einem FGM-Admin-Konto anmelden.')
+        Stop-WithError "Falscher Tenant ($($claims.tid))." @('Mit einem FGM-MM-Admin-Konto anmelden.')
     }
     if ($claims.scp -and $claims.scp -notmatch 'DeviceManagementServiceConfig\.ReadWrite\.All') {
         Write-Warn 'Dem Token fehlt die Berechtigung DeviceManagementServiceConfig.ReadWrite.All - der Upload wird vermutlich scheitern.'
@@ -818,7 +818,14 @@ function Show-LocalJoinState {
             if ($l -match '^\s*(\w+)\s*:\s*(.*)$' -and -not $map.ContainsKey($Matches[1])) { $map[$Matches[1]] = $Matches[2].Trim() }
         }
         if ($map['AzureAdJoined'] -eq 'YES') {
-            $tn = if ($map['TenantName']) { $map['TenantName'] } else { $map['TenantId'] }
+            # Tenant-Namen aus der Registry lesen - die dsregcmd-Ausgabe ist OEM-kodiert (Umlaute kaputt)
+            $tn = $null
+            try {
+                if ($map['TenantId']) {
+                    $tn = (Get-ItemProperty -Path ("HKLM:\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\TenantInfo\{0}" -f $map['TenantId']) -ErrorAction Stop).DisplayName
+                }
+            } catch { }
+            if (-not $tn) { $tn = if ($map['TenantName']) { $map['TenantName'] } else { $map['TenantId'] } }
             Write-Info ("Dieser PC ist aktuell mit Entra ID verbunden: {0}" -f $tn)
         }
         if ($map['DomainJoined'] -eq 'YES') { Write-Info 'Dieser PC ist aktuell Mitglied einer AD-Domäne.' }
@@ -891,6 +898,10 @@ function Register-Device {
         $existing = $before[0]
         Write-Ok 'Gerät ist bereits in Autopilot registriert - Import wird übersprungen.'
         Write-Info ("Profil-Status: {0}  |  Enrollment-Status: {1}" -f $existing.deploymentProfileAssignmentStatus, $existing.enrollmentState)
+        if ("$($existing.deploymentProfileAssignmentStatus)" -like 'assigned*') {
+            $next = if ($Script:IsOobe) { 'Neustart' } else { 'Zurücksetzen' }
+            Write-Ok ("Profil ist schon zugewiesen - hier ist nichts mehr zu tun, weiter mit: {0}" -f $next)
+        }
         if ($existing.enrollmentState -eq 'enrolled') { Write-Info 'Laut Autopilot wurde dieses Gerät schon einmal über Autopilot in Intune registriert.' }
         if ($GroupTag -and $existing.groupTag -ne $GroupTag) {
             if ($DryRun) {
