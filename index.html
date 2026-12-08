@@ -289,15 +289,15 @@
           <pre data-copy>Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force
-Install-Script -Name Get-WindowsAutopilotInfo -Force
-&amp; "$env:ProgramFiles\WindowsPowerShell\Scripts\Get-WindowsAutopilotInfo.ps1" -Online</pre>
+Install-Script -Name Get-WindowsAutopilotInfoCommunity -Force
+&amp; "$env:ProgramFiles\WindowsPowerShell\Scripts\Get-WindowsAutopilotInfoCommunity.ps1" -Online</pre>
           <div class="actions">
             <button class="btn btn-copy" data-copy-btn>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Kopieren</span>
             </button>
           </div>
         </div>
-        <p style="margin-top:10px">Anmeldefenster mit dem Entra-Admin-Konto bestätigen, warten bis „Device assigned“ erscheint, dann neu starten (<code class="inline">shutdown /r /t 0</code>) bzw. den PC zurücksetzen.</p>
+        <p style="margin-top:10px">Nutzt die Community-Version von Get-WindowsAutopilotInfo (die offizielle Version war zeitweise defekt). Anmeldefenster mit dem Entra-Admin-Konto bestätigen, warten bis das Skript die Zuweisung meldet, dann neu starten (<code class="inline">shutdown /r /t 0</code>) bzw. den PC zurücksetzen.</p>
       </div>
     </details>
 

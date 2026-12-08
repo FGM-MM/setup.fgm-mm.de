@@ -19,6 +19,8 @@ irm https://setup.fgm-mm.de/go.ps1 | iex
 
 ## What `autopilot.ps1` does
 
+It does not depend on `Get-WindowsAutopilotInfo` (the official script was broken for months). It talks to Graph directly. The manual fallback on the page uses [`Get-WindowsAutopilotInfoCommunity`](https://www.powershellgallery.com/packages/Get-WindowsAutopilotInfoCommunity) instead.
+
 1. **Prep** – admin check, detects OOBE vs. desktop, forces TLS 1.2, warns on Windows Home, reads any cached Autopilot profile (previous owner).
 2. **Network & clock** – waits for login.microsoftonline.com / graph.microsoft.com, fixes the system clock from the HTTP `Date` header if it is >5 min off (dead CMOS batteries on refurb hardware break TLS and token validation).
 3. **Hardware hash** – `MDM_DevDetail_Ext01` via CIM with retries, writes an Intune-importable CSV to `%ProgramData%\FGM-Autopilot` **and every USB stick** (`<drive>:\Autopilot\`).
