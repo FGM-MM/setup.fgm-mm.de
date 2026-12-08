@@ -140,6 +140,7 @@ function Write-Box {
 function Read-YesNo {
     param([string]$Question, [bool]$Default = $true)
     $hint = if ($Default) { '[J/n]' } else { '[j/N]' }
+    Clear-KeyBuffer
     while ($true) {
         $a = Read-Host ("        {0} {1}" -f $Question, $hint)
         if ([string]::IsNullOrWhiteSpace($a)) { return $Default }
@@ -150,7 +151,13 @@ function Read-YesNo {
     }
 }
 
-# Wartet $Seconds Sekunden; gibt $true zurück, wenn eine Taste gedrückt wurde.
+# Verwirft Tastendrücke, die noch im Puffer stehen (z.B. vom Einfügen des Befehls),
+# damit sie keine Abfrage ungewollt auslösen.
+function Clear-KeyBuffer {
+    try { while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) } } catch { }
+}
+
+# Wartet $Seconds Sekunden; gibt die gedrückte Taste zurück (sonst $null).
 function Wait-OrKey {
     param([int]$Seconds)
     $end = (Get-Date).AddSeconds($Seconds)
@@ -1032,20 +1039,47 @@ function Register-Device {
 # =============================================================================
 #  Schritt 6: Profilzuweisung
 # =============================================================================
+# Profil-Status ermitteln. Graph liefert für dasselbe Gerät je nach Abfrage unterschiedliche Werte
+# (Liste: "assignedUnkownSyncState", Einzelabruf: "unknown") - deshalb beide abfragen, "assigned*" gewinnt.
+function Get-ProfileState {
+    param($Device, [string]$Serial)
+    $states = @()
+    try { $states += "$((Invoke-Graph -Path "deviceManagement/windowsAutopilotDeviceIdentities/$($Device.id)" -MaxAttempts 2).deploymentProfileAssignmentStatus)" } catch { }
+    try {
+        $hit = @(Find-AutopilotDevices -Serial $Serial | Where-Object { $_.id -eq $Device.id }) | Select-Object -First 1
+        if ($hit) { $states += "$($hit.deploymentProfileAssignmentStatus)" }
+    } catch { }
+    $states = @($states | Where-Object { $_ })
+    $assigned = $states | Where-Object { $_ -like 'assigned*' } | Select-Object -First 1
+    if ($assigned) { return $assigned }
+    if ($states -contains 'failed') { return 'failed' }
+    $known = $states | Where-Object { $_ -ne 'unknown' } | Select-Object -First 1
+    if ($known) { return $known }
+    if ($states) { return $states[0] }
+    return 'unbekannt'
+}
+
 function Wait-ProfileAssignment {
-    param($Device)
+    param($Device, [string]$Serial)
     Write-Step 6 'Autopilot-Profil zuweisen'
 
     if ($SkipProfileWait) { Write-Info 'Übersprungen (-SkipProfileWait).'; return $false }
 
+    # Schon bekannt? (z.B. Gerät war bereits registriert und hat ein Profil)
+    if ("$($Device.deploymentProfileAssignmentStatus)" -like 'assigned*') {
+        $profileName = $null
+        try { $profileName = (Invoke-Graph -Path "deviceManagement/windowsAutopilotDeviceIdentities/$($Device.id)/deploymentProfile" -MaxAttempts 2).displayName } catch { }
+        if ($profileName) { Write-Ok "Profil ist bereits zugewiesen: $profileName" } else { Write-Ok 'Profil ist bereits zugewiesen' }
+        return $true
+    }
+
     Write-Info 'Intune weist das Profil über eine (dynamische) Gruppe zu - das dauert meist 5-15 Minuten.'
     Write-Info 'Taste [S] = nicht weiter warten.'
+    Clear-KeyBuffer
     $start = Get-Date
     $lastSync = Get-Date
     while (((Get-Date) - $start).TotalMinutes -lt $ProfileTimeoutMinutes) {
-        $dev = $null
-        try { $dev = Invoke-Graph -Path "deviceManagement/windowsAutopilotDeviceIdentities/$($Device.id)" } catch { }
-        $state = if ($dev) { $dev.deploymentProfileAssignmentStatus } else { 'unbekannt' }
+        $state = Get-ProfileState -Device $Device -Serial $Serial
 
         if ($state -like 'assigned*') {
             Write-Host ''
@@ -1110,6 +1144,7 @@ function Complete-Setup {
         try { Remove-Item -Path (Join-Path $env:windir 'ServiceState\wmansvc\AutopilotDDSZTDFile.json') -Force -ErrorAction SilentlyContinue } catch { }
 
         Write-Host '        Neustart in 15 Sekunden - beliebige Taste = abbrechen' -ForegroundColor Cyan
+        Clear-KeyBuffer
         $k = Wait-OrKey -Seconds 15
         if ($k) { Write-Info 'Neustart abgebrochen. Manuell neu starten mit:  shutdown /r /t 0'; return }
         try { Stop-Transcript | Out-Null } catch { }
@@ -1167,7 +1202,7 @@ try {
                 ("Autopilot:    {0}" -f $state)
             )
         } else {
-            $assigned = Wait-ProfileAssignment -Device $device
+            $assigned = Wait-ProfileAssignment -Device $device -Serial $info.Serial
             Complete-Setup -ProfileAssigned $assigned -Info $info
         }
     }
