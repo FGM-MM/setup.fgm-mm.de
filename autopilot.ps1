@@ -83,6 +83,8 @@ $Config = [ordered]@{
 }
 # =============================================================================
 
+$ScriptVersion = '2026.12.08-6'   # bei jeder Änderung hochzählen - wird im Banner und Protokoll angezeigt
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'   # macht Invoke-WebRequest in PS 5.1 deutlich schneller
 
@@ -111,7 +113,8 @@ function Write-Banner {
     Write-Host '   ██║     ╚██████╔╝██║ ╚═╝ ██║   ██║ ╚═╝ ██║██║ ╚═╝ ██║' -ForegroundColor Cyan
     Write-Host '   ╚═╝      ╚═════╝ ╚═╝     ╚═╝   ╚═╝     ╚═╝╚═╝     ╚═╝' -ForegroundColor Cyan
     Write-Host ''
-    Write-Host '   Geräte-Setup  ·  Windows Autopilot Registrierung' -ForegroundColor White
+    Write-Host '   Geräte-Setup  ·  Windows Autopilot Registrierung' -ForegroundColor White -NoNewline
+    Write-Host ("   v{0}" -f $ScriptVersion) -ForegroundColor DarkGray
     Write-Host '   ──────────────────────────────────────────────────────' -ForegroundColor DarkGray
     Write-Host ''
 }
@@ -252,6 +255,7 @@ function Initialize-Environment {
     New-Item -ItemType Directory -Path $Config.WorkDir -Force | Out-Null
     $Script:LogFile = Join-Path $Config.WorkDir ("log_{0:yyyyMMdd_HHmmss}.txt" -f (Get-Date))
     try { Start-Transcript -Path $Script:LogFile -Force | Out-Null; Write-Info "Protokoll: $($Script:LogFile)" } catch { }
+    Write-Info "Skript-Version: $ScriptVersion"
     Set-KeepAwake $true
     if ($DryRun) { Write-Warn 'TESTLAUF (-DryRun): In Intune wird nichts verändert, kein Neustart/Reset.' }
 
@@ -574,6 +578,25 @@ function Set-TokenResponse {
     $Script:Auth.Method       = $Method
 }
 
+# Code in die Zwischenablage kopieren und Anmeldeseite im Standardbrowser öffnen (nur am Desktop).
+function Open-DeviceLogin {
+    param([string]$Url, [string]$Code)
+    $copied = $false
+    try { Set-Clipboard -Value $Code -ErrorAction Stop; $copied = $true } catch { }
+    if (-not $copied) { try { $Code | & (Join-Path $env:windir 'System32\clip.exe'); $copied = $true } catch { } }
+
+    # Über explorer.exe starten: der Browser läuft dann als normaler Benutzer, nicht mit Adminrechten
+    $opened = $false
+    try { Start-Process -FilePath (Join-Path $env:windir 'explorer.exe') -ArgumentList "`"$Url`"" -ErrorAction Stop; $opened = $true } catch { }
+    if (-not $opened) { try { Start-Process -FilePath $Url -ErrorAction Stop; $opened = $true } catch { } }
+    if (-not $opened) { try { Start-Process -FilePath 'rundll32.exe' -ArgumentList 'url.dll,FileProtocolHandler', $Url -ErrorAction Stop; $opened = $true } catch { } }
+
+    if ($copied) { Write-Ok 'Code in die Zwischenablage kopiert - im Browser mit Strg+V einfügen.' }
+    else         { Write-Warn 'Code konnte nicht kopiert werden - bitte abtippen.' }
+    if ($opened) { Write-Ok 'Browser geöffnet - dort mit dem Admin-Konto anmelden.' }
+    else         { Write-Warn "Browser konnte nicht geöffnet werden - Adresse manuell öffnen: $Url" }
+}
+
 function Connect-DeviceCode {
     $tenant = $Config.TenantId
     $dc = $null
@@ -595,12 +618,21 @@ function Connect-DeviceCode {
     Write-Box -Lines @(('      {0}      ' -f $dc.user_code)) -Color Green
     Write-Host '        3. Mit dem Admin-Konto anmelden und bestätigen.'
     Write-Host ''
+    if (-not $Script:IsOobe) {
+        Write-Host '        [Enter] = Browser öffnen und Code in die Zwischenablage kopieren' -ForegroundColor Cyan
+        Write-Host ''
+    }
     Write-Host ("        Warte auf Anmeldung (Code gültig für {0} Minuten) ..." -f [int]($dc.expires_in / 60)) -ForegroundColor DarkGray
 
     $interval = [int]$dc.interval; if ($interval -lt 2) { $interval = 5 }
     $deadline = (Get-Date).AddSeconds([int]$dc.expires_in)
+    Clear-KeyBuffer
     while ((Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds $interval
+        $key = Wait-OrKey -Seconds $interval
+        if ($key -and $key.Key -eq 'Enter' -and -not $Script:IsOobe) {
+            Open-DeviceLogin -Url $dc.verification_uri -Code $dc.user_code
+            continue
+        }
         try {
             $tok = Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$tenant/oauth2/v2.0/token" -TimeoutSec 30 -Body @{
                 grant_type  = 'urn:ietf:params:oauth:grant-type:device_code'
