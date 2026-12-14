@@ -11,7 +11,8 @@ irm https://setup.fgm-mm.de/go.ps1 | iex
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | Step-by-step instructions for installers (German, no external dependencies) |
+| `index.html` | Step-by-step instructions (German, no external dependencies): Windows Autopilot registration and moving iPhone/iPad from the old to the new Apple Business |
+| `assets/` | Logo and favicons |
 | `go.ps1` | Bootstrap (ASCII only). Downloads `autopilot.ps1` (setup.fgm-mm.de, mirror raw.githubusercontent.com; WebClient, then Invoke-WebRequest), fixes a wrong clock via plain HTTP before retrying, falls back to the last cached copy, self-elevates if needed |
 | `autopilot.ps1` | The actual registration logic (UTF-8 with BOM) |
 | `CNAME`, `.nojekyll`, `robots.txt` | Pages config; site is `noindex` |

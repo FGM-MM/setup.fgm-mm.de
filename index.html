@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
-<title>FGM MM Geräte-Setup · Windows Autopilot</title>
+<title>FGM MM Geräte-Setup · Windows Autopilot &amp; Apple</title>
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <style>
@@ -43,6 +43,21 @@
   .brand { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 22px; color: var(--muted); font-size: 13px; letter-spacing: .02em; }
   .brand img { display: block; height: 52px; width: auto; }
   .brand .sep { width: 1px; height: 34px; background: var(--line); }
+
+  /* Platform switch */
+  .platforms { display: flex; gap: 4px; width: fit-content; max-width: 100%; margin: 0 auto 22px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .platform { appearance: none; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 500; padding: 8px 16px; border-radius: 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+  .platform:hover { color: var(--text); }
+  .platform[aria-selected="true"] { background: var(--card-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+  .platform svg { width: 16px; height: 16px; }
+  .card[hidden] { display: none; }
+
+  /* Requirement tiles */
+  .needs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; padding: 16px 30px 0; }
+  .need { display: flex; gap: 11px; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+  .need svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent); }
+  .need b { display: block; color: var(--text); font-weight: 600; margin-bottom: 1px; }
+  .step-text u, .step-title u { text-decoration-color: var(--accent); text-underline-offset: 3px; }
 
   .card { max-width: 780px; margin: 0 auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 30px 80px rgba(0,0,0,.45); overflow: hidden; }
   .card-head { text-align: center; padding: 34px 28px 10px; }
@@ -139,6 +154,7 @@
     details > summary { padding: 15px 18px; }
     .details-body, .card-foot { padding-left: 18px; padding-right: 18px; }
     .card-head h1 { font-size: 23px; }
+    .needs { padding: 14px 18px 0; grid-template-columns: 1fr; }
     .cmd { flex-direction: column; }
     .cmd .actions { border-left: 0; border-top: 1px solid var(--line); }
     .cmd .actions .btn { flex: 1; }
@@ -146,7 +162,8 @@
   @media print {
     body { background: #fff; color: #000; padding: 0; }
     .card { box-shadow: none; border: 0; }
-    .tabs, .actions, .btn-row, .overlay { display: none !important; }
+    .tabs, .actions, .btn-row, .overlay, .platforms { display: none !important; }
+    .card[hidden] { display: block !important; margin-top: 30px; }
     .panel { display: block !important; }
     details { border: 0; }
     details > .details-body { display: block; }
@@ -159,7 +176,19 @@
 
 <div class="brand"><img src="assets/logo.png" width="539" height="380" alt="F/G/M Mettchen Müller"><div class="sep"></div><span>IT · Geräte-Setup</span></div>
 
-<main class="card">
+<nav class="platforms" role="tablist" aria-label="Gerätetyp">
+  <button class="platform" role="tab" aria-selected="true" data-platform="windows">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+    Windows-PC
+  </button>
+  <button class="platform" role="tab" aria-selected="false" data-platform="apple">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+    iPhone &amp; iPad
+  </button>
+</nav>
+
+<main>
+  <section class="card" id="c-windows" data-platform="windows">
   <header class="card-head">
     <h1>PC für Windows Autopilot registrieren</h1>
     <p>Refurbished-PC in Autopilot aufnehmen – mit einem einzigen Befehl. Du brauchst nur dein Entra-Admin-Konto und ein Handy für die Anmeldung.</p>
@@ -383,6 +412,218 @@ Install-Script -Name Get-WindowsAutopilotInfoCommunity -Force
     Nach dem Neustart erscheint die Anmeldeseite des Unternehmens – ab hier läuft die Einrichtung über Autopilot automatisch.
     Wenn etwas nicht klappt: Screenshot vom Fehler machen und an die IT schicken.
   </footer>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- ============ APPLE: iPhone / iPad ins neue Apple Business ========= -->
+  <!-- =================================================================== -->
+  <section class="card" id="c-apple" data-platform="apple" hidden>
+    <header class="card-head">
+      <h1>iPhone &amp; iPad ins neue Apple Business umziehen</h1>
+      <p>Bestandsgeräte aus dem alten Apple Business (ABM) freigeben, mit Apple Configurator ins neue Apple Business aufnehmen und über Intune einrichten.</p>
+    </header>
+
+    <div class="needs" aria-label="Das brauchst du">
+      <div class="need">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>
+        <div><b>Altes Apple Business</b>Konto mit dem Recht, Geräte aus der Organisation freizugeben.</div>
+      </div>
+      <div class="need">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M12 10v6M9 13h6"/></svg>
+        <div><b>Neues Apple Business</b>Verwalteter Apple Account mit dem Recht, Geräte per Apple Configurator hinzuzufügen und zuzuweisen.</div>
+      </div>
+      <div class="need">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+        <div><b>Zweites Gerät mit Apple Configurator</b>iPhone (ab iOS&nbsp;16) oder iPad (ab iPadOS&nbsp;16) mit der App – oder ein Mac mit Apple Configurator und USB-Kabel. Dazu WLAN mit Internet.</div>
+      </div>
+      <div class="need">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+        <div><b>Intune-Admin-Zugang</b>Zum Synchronisieren des Registrierungsprogramm-Tokens im Intune Admin Center.</div>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" aria-controls="p-apple" id="t-apple">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+        Mit iPhone / iPad <span class="badge">empfohlen</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-apple-mac" id="t-apple-mac">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v10H4zM2 19h20"/></svg>
+        Mit Mac (USB-Kabel)
+      </button>
+    </nav>
+
+    <!-- ============ APPLE: Configurator for iPhone/iPad ============ -->
+    <section class="panel active" id="p-apple" role="tabpanel" aria-labelledby="t-apple">
+      <h2 class="panel-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+        Umzug mit Apple Configurator auf einem iPhone oder iPad
+      </h2>
+      <ol class="steps">
+        <li>
+          <div class="step-title">Gerät vorbereiten</div>
+          <div class="step-text">Seriennummer notieren (<strong>Einstellungen → Allgemein → Info</strong>) und das Gerät ans Ladegerät hängen. Wird es noch benutzt: Daten sichern lassen, <strong>aus iCloud abmelden</strong> und <strong>„Wo ist?“ ausschalten</strong>.</div>
+          <div class="hint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+            <div><strong>Aktivierungssperre vorher lösen.</strong> Nach der Freigabe kann das alte Apple Business die Aktivierungssperre nicht mehr verwalten. Ist sie über das alte MDM gesetzt (z.&nbsp;B. Intune-Geräteaktion „Disable Activation Lock“), dort vorher deaktivieren.</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-title">Im <u>alten</u> Apple Business freigeben</div>
+          <div class="step-text"><a href="https://business.apple.com" target="_blank" rel="noopener">business.apple.com</a> mit dem Konto der alten Organisation öffnen → <strong>Devices → Inventory</strong> → Seriennummer suchen → Gerät wählen → <strong>Release from Organization</strong> → Haken bei „I understand that this cannot be undone“ → <strong>Release</strong>. Danach muss der Status <strong>Released</strong> anzeigen.</div>
+          <div class="hint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+            <div>Die Freigabe ist <strong>endgültig</strong>. Mehrere Geräte auf einmal: bis zu 1.024 Seriennummern kommagetrennt suchen, alle auswählen, <strong>Release</strong>. Geräte, die gerade bei Apple in Reparatur sind, <strong>nicht</strong> freigeben.</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-title">Gerät zurücksetzen und im Setup beim WLAN-Bildschirm stoppen</div>
+          <div class="step-text"><strong>Einstellungen → Allgemein → iPhone/iPad übertragen/zurücksetzen → Alle Inhalte &amp; Einstellungen löschen</strong>. Nach dem Neustart den Einrichtungsassistenten bis zum Bildschirm <strong>WLAN-Netzwerk wählen</strong> (engl. „Choose a Wi-Fi Network“) durchtippen – <strong>hier stehen bleiben</strong>. Ein Angebot zur Einrichtung per „Schnellstart“ ignorieren.</div>
+        </li>
+        <li>
+          <div class="step-title">Mit Apple Configurator ins <u>neue</u> Apple Business aufnehmen</div>
+          <div class="step-text">Auf dem zweiten iPhone/iPad die App <strong>Apple Configurator</strong> (App Store) öffnen und mit dem verwalteten Apple Account der <strong>neuen</strong> Organisation anmelden. In den Einstellungen der App prüfen:</div>
+          <div class="hint info">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+            <div>
+              <div class="keys">
+                <span>Network</span><span><strong>Share Wi-Fi</strong> – das Configurator-Gerät muss dafür selbst im WLAN sein</span>
+                <span>Assignment</span><span><strong>Default</strong> oder <strong>Specific</strong> → Intune-Server. Bei „None“ musst du in Schritt 5 manuell zuweisen.</span>
+              </div>
+            </div>
+          </div>
+          <div class="step-text" style="margin-top:10px">Configurator-Gerät neben das Zielgerät halten und die Animation auf dem Zielgerät scannen – oder dort unten links <strong>Pair Manually</strong> tippen und den 6-stelligen Code in Configurator unter <strong>Manual Pairing</strong> eingeben. Zum Schluss <strong>Erase and Shut Down</strong>: Das Gerät wird gelöscht und schaltet sich aus.</div>
+          <div class="hint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+            <div>Das Gerät jetzt <strong>ausgeschaltet lassen</strong> – erst nach Schritt 6 wieder einschalten.</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-title">Im neuen Apple Business die Zuweisung prüfen</div>
+          <div class="step-text"><strong>Devices → Inventory → Search Filter → Source: Apple Configurator</strong> → Gerät öffnen. Ist der Intune-Server noch nicht eingetragen: <strong>Assign Device Management</strong> → Intune-Server wählen → <strong>Continue</strong> → <strong>Confirm</strong>.</div>
+        </li>
+        <li>
+          <div class="step-title">In Intune synchronisieren – <u>bevor</u> das Gerät eingeschaltet wird</div>
+          <div class="step-text"><a href="https://intune.microsoft.com" target="_blank" rel="noopener">intune.microsoft.com</a> → <strong>Devices → Device onboarding → Enrollment → Apple mobile → Enrollment program tokens</strong> → Token wählen → <strong>Devices → Sync</strong>. Warten, bis die Seriennummer in der Liste steht (Liste neu laden). In der Spalte für die Registrierungsrichtlinie muss eine Richtlinie stehen – sonst Gerät markieren → <strong>Assign policy</strong>.</div>
+          <div class="hint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+            <div><strong>Wichtig:</strong> Wird das Gerät eingeschaltet, bevor es in Intune synchronisiert ist und eine Registrierungsrichtlinie hat, bekommt es <strong>kein Konfigurationsprofil</strong> und richtet sich als normales, unverwaltetes Gerät ein. Von selbst synchronisiert Intune nur alle 24&nbsp;Stunden; nach einem manuellen Sync ist der Button 15&nbsp;Minuten gesperrt.</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-title">Gerät einschalten und einrichten</div>
+          <div class="step-text">Im Einrichtungsassistenten erscheint der Bildschirm <strong>Remoteverwaltung</strong> (engl. „Remote Management“) mit dem Firmennamen. Ab hier läuft die Einrichtung über Intune. Erscheint er nicht: siehe „Probleme &amp; Lösungen“.</div>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ============ APPLE: Configurator for Mac ============ -->
+    <section class="panel" id="p-apple-mac" role="tabpanel" aria-labelledby="t-apple-mac">
+      <h2 class="panel-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v10H4zM2 19h20"/></svg>
+        Umzug mit Apple Configurator auf einem Mac
+      </h2>
+      <ol class="steps">
+        <li>
+          <div class="step-title">Gerät vorbereiten</div>
+          <div class="step-text">Seriennummer notieren, Gerät laden. Wird es noch benutzt: Daten sichern lassen, <strong>aus iCloud abmelden</strong> und <strong>„Wo ist?“ ausschalten</strong>. Eine über das alte MDM gesetzte <strong>Aktivierungssperre vorher lösen</strong>.</div>
+        </li>
+        <li>
+          <div class="step-title">Im <u>alten</u> Apple Business freigeben</div>
+          <div class="step-text"><strong>Devices → Inventory</strong> → Seriennummer suchen → <strong>Release from Organization</strong> → „I understand that this cannot be undone“ → <strong>Release</strong>. Status muss <strong>Released</strong> anzeigen. Die Freigabe ist endgültig.</div>
+        </li>
+        <li>
+          <div class="step-title">Gerät per USB an den Mac anschließen</div>
+          <div class="step-text">Am Mac <strong>Apple Configurator</strong> (Mac App Store) öffnen, das Gerät per Kabel verbinden und ggf. auf dem Gerät „Vertrauen“ bestätigen.</div>
+        </li>
+        <li>
+          <div class="step-title">Gerät vorbereiten („Prepare“) und ins <u>neue</u> Apple Business aufnehmen</div>
+          <div class="step-text">Gerät markieren → <strong>Prepare</strong> → <strong>Manual Configuration</strong> → Haken bei <strong>Activate and Complete Enrollment</strong> <u>entfernen</u> → <strong>Next</strong> → bei Device Management <strong>New Server</strong> → Name „Apple Business“, URL unverändert lassen (Hinweis „URL won't verify“ ist normal) → <strong>Next</strong> → kein Zertifikat → <strong>Next</strong> → Organisation wählen → mit dem verwalteten Apple Account der <strong>neuen</strong> Organisation anmelden → <strong>Generate a new supervision identity</strong> → Setup-Bildschirme wählen → WLAN-Profil wählen → <strong>Prepare</strong>. Bei „Gerät muss gelöscht werden“ → <strong>Erase</strong>.</div>
+          <div class="hint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+            <div>Das Gerät steht danach im Einrichtungsassistenten. <strong>Nicht weitertippen</strong> – am besten ausschalten, bis Schritt 6 erledigt ist. Den Mac während des Vorgangs nicht ausschalten.</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-title">Im neuen Apple Business dem Intune-Server zuweisen</div>
+          <div class="step-text"><strong>Devices → Inventory → Search Filter → Source: Apple Configurator</strong> → Gerät wählen → <strong>Assign Device Management</strong> → Intune-Server → <strong>Continue</strong> → <strong>Confirm</strong>.</div>
+        </li>
+        <li>
+          <div class="step-title">In Intune synchronisieren – <u>bevor</u> das Gerät eingeschaltet wird</div>
+          <div class="step-text"><strong>Devices → Device onboarding → Enrollment → Apple mobile → Enrollment program tokens</strong> → Token → <strong>Devices → Sync</strong>. Warten, bis die Seriennummer erscheint und eine Registrierungsrichtlinie zugewiesen ist (sonst <strong>Assign policy</strong>).</div>
+          <div class="hint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+            <div>Ohne Sync und Richtlinie bekommt das Gerät <strong>kein Konfigurationsprofil</strong>.</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-title">Gerät einschalten und einrichten</div>
+          <div class="step-text">Einrichtungsassistent durchlaufen – der Bildschirm <strong>Remoteverwaltung</strong> mit dem Firmennamen muss erscheinen.</div>
+        </li>
+      </ol>
+    </section>
+
+    <div class="more">
+      <details>
+        <summary>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>
+          Probleme &amp; Lösungen
+        </summary>
+        <div class="details-body">
+          <h4>Kein Bildschirm „Remoteverwaltung“ – Gerät richtet sich normal ein</h4>
+          <p>Das Gerät wurde eingeschaltet, bevor Intune synchronisiert hatte oder bevor eine Registrierungsrichtlinie zugewiesen war. Schritt 5 und 6 prüfen, dann das Gerät erneut über <strong>Alle Inhalte &amp; Einstellungen löschen</strong> zurücksetzen.</p>
+
+          <h4>Aktivierungssperre nach dem Zurücksetzen</h4>
+          <p>Das Gerät war noch mit einem Apple Account bzw. „Wo ist?“ verbunden. Mit diesem Account entsperren oder – bei vom alten MDM gesetzter Sperre – den Umgehungscode aus dem alten MDM verwenden. Sonst bleibt nur eine Anfrage beim Apple Support mit Kaufnachweis.</p>
+
+          <h4>Gerät taucht in Intune nicht auf</h4>
+          <p>Im neuen Apple Business prüfen, ob das Gerät dem richtigen Server (Intune) zugewiesen ist. Dann 15&nbsp;Minuten warten und erneut <strong>Sync</strong>.</p>
+
+          <h4>Apple Configurator findet das Gerät nicht</h4>
+          <p>Das Zielgerät muss auf dem WLAN-Bildschirm stehen. Ist es schon weiter: neu starten. Geräte nah aneinander halten oder <strong>Pair Manually</strong> mit dem 6-stelligen Code nutzen.</p>
+
+          <h4>„Konfiguration konnte nicht geladen werden: Invalid Profile“</h4>
+          <p>Eine Registrierungsbeschränkung in Intune blockiert iOS/iPadOS. Screenshot an die IT.</p>
+
+          <h4>Release ist ausgegraut / fehlt</h4>
+          <p>Dem Konto fehlt im alten Apple Business das Recht, Geräte freizugeben. Bei einem Administrator der alten Organisation melden.</p>
+        </div>
+      </details>
+
+      <details>
+        <summary>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          Gut zu wissen
+        </summary>
+        <div class="details-body">
+          <h4>30-Tage-Frist nach dem Hinzufügen</h4>
+          <p>Per Apple Configurator hinzugefügte Geräte haben eine vorläufige Phase von 30&nbsp;Tagen ab Zuweisung und Registrierung. In dieser Zeit kann der Benutzer das Gerät noch selbst aus Apple Business, der Betreuung (Supervision) und der Geräteverwaltung entfernen. Danach ist es fest zugeordnet.</p>
+
+          <h4>Verwaltungsprofil nicht entfernen</h4>
+          <p>Ab iOS/iPadOS&nbsp;14 setzt das Entfernen des Verwaltungsprofils das Gerät auf Werkseinstellungen zurück und gibt es automatisch aus Apple Business frei.</p>
+
+          <h4>Nur Firmengeräte</h4>
+          <p>Apple Configurator nur für Geräte der Firma verwenden, nicht für private Geräte von Mitarbeitenden. Das Hinzufügen löscht das Gerät.</p>
+
+          <h4>Quellen</h4>
+          <p>
+            Apple: <a href="https://support.apple.com/guide/business/release-devices-axmec4d28461/web" target="_blank" rel="noopener">Geräte freigeben</a> ·
+            <a href="https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web" target="_blank" rel="noopener">Geräte mit Apple Configurator hinzufügen</a> ·
+            <a href="https://support.apple.com/guide/business/assign-reassign-or-unassign-devices-axmf500c0851/web" target="_blank" rel="noopener">Geräte zuweisen</a><br>
+            Microsoft: <a href="https://learn.microsoft.com/intune/device-enrollment/apple/setup-automated-ios" target="_blank" rel="noopener">Automatisierte Geräteregistrierung iOS/iPadOS</a> ·
+            <a href="https://learn.microsoft.com/troubleshoot/mem/intune/device-enrollment/apple-dep-device-fails-auto-enrollment" target="_blank" rel="noopener">Registrierung startet nicht</a>
+          </p>
+        </div>
+      </details>
+    </div>
+
+    <footer class="card-foot">
+      Die Bezeichnungen in Apple Business und Intune stammen aus der englischen Oberfläche – auf Deutsch heißen sie sinngemäß gleich.
+      Wenn etwas nicht klappt: Screenshot vom Fehler und Seriennummer an die IT schicken.
+    </footer>
+  </section>
 </main>
 
 <p class="page-foot">Interne Seite der IT · F/G/M Mettchen Müller GmbH &amp; Co. KG · <a href="autopilot.ps1">Skript ansehen</a></p>
@@ -395,18 +636,41 @@ Install-Script -Name Get-WindowsAutopilotInfoCommunity -Force
 
 <script>
 (function () {
-  // Tabs
-  var tabs = document.querySelectorAll('.tab');
+  // Platform switch (Windows / Apple) - each platform is its own card
+  var platforms = document.querySelectorAll('.platform');
+  var cards = document.querySelectorAll('.card[data-platform]');
+  function showPlatform(name) {
+    platforms.forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-platform') === name); });
+    cards.forEach(function (c) { c.hidden = c.getAttribute('data-platform') !== name; });
+  }
+  function setHash(tab) { history.replaceState(null, '', '#' + tab.id.slice(2)); }
+  platforms.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var name = b.getAttribute('data-platform');
+      showPlatform(name);
+      var current = document.querySelector('.card[data-platform="' + name + '"] .tab[aria-selected="true"]');
+      if (current) setHash(current);
+    });
+  });
+
+  // Tabs (scoped to their card)
   function select(tab) {
-    tabs.forEach(function (t) {
+    tab.closest('.card').querySelectorAll('.tab').forEach(function (t) {
       var on = t === tab;
       t.setAttribute('aria-selected', on);
       document.getElementById(t.getAttribute('aria-controls')).classList.toggle('active', on);
     });
   }
-  tabs.forEach(function (t) { t.addEventListener('click', function () { select(t); history.replaceState(null, '', '#' + t.id.slice(2)); }); });
-  var initial = document.getElementById('t-' + location.hash.slice(1));
-  if (initial) select(initial);
+  document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { select(t); setHash(t); }); });
+  function applyHash() {
+    var tab = location.hash && document.getElementById('t-' + location.hash.slice(1));
+    if (tab && tab.classList.contains('tab')) {
+      showPlatform(tab.closest('.card').getAttribute('data-platform'));
+      select(tab);
+    }
+  }
+  applyHash();
+  window.addEventListener('hashchange', applyHash);
 
   // Copy buttons
   function copyText(text) {
